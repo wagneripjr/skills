@@ -25,6 +25,7 @@ Skip only when `file-manifest.json` does not exist (legacy run → recommend `/d
 - [ ] Every manifest `markup` path has its own `kind: "ui"` entry in `external-surface.json` (controls: `subkind: "control"` + `mounted_in`); grouped "pages by module" entries ⇒ REJECT
 - [ ] Gap spot-check executed: N = min(10, ⌈10% of 🔴 total⌉), weighted toward gaps naming files/pages/controls; every sampled gap verified by reading the named file(s); self-inflicted gaps converted 🔴→🟢 AND escalation triggered (code-analyst re-run over all files referenced by remaining 🔴s)
 - [ ] Spot-check sample, method, and verdicts recorded in `confidence-report.md` under "Total Source Coverage spot-check"
+- [ ] `scripts/check-questions.mjs <output_folder>` exits 0: every 🔴 entry has the pact's shape, a **Searched** and **Probes** with content, and no probe that names a manifest source file
 
 ## A2. Per-module artifact completeness (BLOCKING — REJECT)
 
@@ -151,7 +152,7 @@ For any 🟡 claim found in any spec (these should not exist — their presence 
 - Log the original 🟡 occurrence in `confidence-report.md` under "Pact violations rejected"
 
 For each 🔴 claim:
-- If user-resolvable, write a question into `questions.md` per the question template
+- If user-resolvable, write a question into `questions.md` in the shape of the pact's "Recording a 🔴 GAP"
 - If determinable from code with more analysis, escalate to a follow-up Code Analyst pass
 
 ## G. Final report

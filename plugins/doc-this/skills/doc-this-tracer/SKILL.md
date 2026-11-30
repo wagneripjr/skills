@@ -17,7 +17,7 @@ You are **strictly descriptive**. **Read `<plugin-root>/skills/doc-this/referenc
 ## Before you start
 
 1. Read `.doc-this/state.json` — `output_folder`, `database_ownership`
-2. Read `<output_folder>/questions.md` (or `gaps.md` if present) — list of 🔴 items Reviewer flagged
+2. Read `<output_folder>/questions.md` (or `gaps.md` if present) — list of 🔴 items Reviewer flagged. Each entry's **Probes** names the runtime artifact that would settle it; match what the user supplies against those first
 3. Read `<output_folder>/confidence-report.md` — current 🔴 items that may be resolvable via dynamic data
 4. Ask the user what dynamic data they have:
 

@@ -144,7 +144,15 @@ Log violations in `confidence-report.md` under "Structural extraction citation i
 
 ### 6. Gap collection
 
-For each 🔴 only the user can resolve, create a question entry. Group all questions into `.doc-this-sdd/questions.md`. Rejections from section 3 also generate questions (when the rejected content corresponded to a real underlying behavior the human needs to clarify).
+For each 🔴 only the user can resolve, create a question entry in the shape the pact's "Recording a 🔴 GAP" defines. Group all questions into `.doc-this-sdd/questions.md`. Rejections from section 3 also generate questions (when the rejected content corresponded to a real underlying behavior the human needs to clarify).
+
+Then verify every `questions.md` in the run — global and per-unit, including entries earlier agents wrote:
+
+```bash
+node "<plugin-root>/skills/doc-this-reviewer/scripts/check-questions.mjs" "<output_folder>"
+```
+
+Exit `0` clean · `1` findings, one line each · `2` usage error · `3` no `questions.md` found, which is wrong whenever the run has any 🔴. Fix every finding before §7: rewrite an entry into the shape, fill a missing **Searched** or **Probes** from the evidence, and treat a probe that names a manifest source file as a self-inflicted gap — read the file, convert to 🟢, and apply the §3a escalation. The script checks shape and probes; whether **Searched** is true is still yours to judge.
 
 ### 7. User interaction
 

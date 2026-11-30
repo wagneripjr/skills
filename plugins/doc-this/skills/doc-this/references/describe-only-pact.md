@@ -64,6 +64,24 @@ Nothing else counts. Outlines, greps, and partial passes are progress markers, n
 
 Every file in scope ends in exactly one state: **analyzed** (🟢-eligible) or **classified-skip**. There is no third "counted but unread" state — that state is the failure mode this rule eliminates.
 
+## Recording a 🔴 GAP
+
+Every agent that writes a 🔴 appends one entry in this shape to `questions.md` (the global one or the unit's):
+
+```markdown
+### 🔴 Q-AUTH-003 — What happens on the 6th failed login inside the rate-limit window?
+- **Searched**: src/auth/ read in full; rate-limiter.config:12; "lockout" searched across every manifest source file: 0 hits
+- **Probes**: runtime — a gateway log or HAR of a 6th POST /login within 60 s; person — the team that operates the API gateway
+- **Answer**:
+```
+
+- **The heading** carries the ID (`Q-<AREA>-<NNN>`) and the question. An ID appears once per file, because answers are matched to it.
+- **Searched** states what was read or searched before giving up. It is what shows the gap was earned by reading rather than recorded instead of reading.
+- **Probes** names what would settle the question: a runtime artifact (log, trace, HAR, data sample — what the Tracer consumes), a person or team, an external system's documentation. **A probe is never a source file in the manifest.** If reading a file in the repository would answer the question, read it now and write 🟢 — the gap was self-inflicted.
+- **Answer** stays empty for the user to fill when `answer_mode = "file"`.
+
+The heading shape and the three labels are a machine contract and stay exactly as written whatever `doc_language` the run uses; everything after them is written in `doc_language`. The Reviewer verifies every entry with `scripts/check-questions.mjs`.
+
 ## Forbidden output (apply by meaning across languages)
 
 These belong in a separate consulting skill, **not** in `/doc-this`:

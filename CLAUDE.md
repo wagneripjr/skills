@@ -980,6 +980,8 @@ tests/                   # Repo-level harnesses owned by no plugin
   test-doc-this-backfill-coverage.mjs  # the doc-this skills' own script harnesses, moved out of
   test-doc-this-cross-review.mjs       #   the payload for the same reason; each anchors its
   test-doc-this-build-manifest.mjs     #   subject on the repo root, never on its own directory
+  test-doc-this-check-questions.mjs    # the Reviewer's 🔴 entry checker: the pact's shape, a
+                         #   Searched and Probes per gap, no probe naming a manifest source file
   lib/tessl.mjs           # reviewScoreFrom / reviewIdFrom / resolveTessl / workspaceFrom — the
                          #   parsing and resolution rules the tessl harnesses share
   test-tessl-score-parse.mjs # those rules, asserted with no account and no credits. AC-3 pins
@@ -1494,7 +1496,7 @@ the **same** number:
 | `plugins/<name>/.codex-plugin/plugin.json` | `.version` |
 | `.claude-plugin/marketplace.json` | that plugin's `.plugins[*].version` |
 
-Current: six solo plugins at **1.2.0**, `postmortem` at **1.3.1**, `okf-maintain` at **1.3.1**, `doc-this` at **1.3.0**,
+Current: six solo plugins at **1.2.0**, `postmortem` at **1.3.1**, `okf-maintain` at **1.3.1**, `doc-this` at **1.4.0**,
 `farley-score` at **1.1.0**, `learning-capture` at **1.0.0**, Claude marketplace metadata **7.5.0**.
 
 Note what earned that 1.1.1: adding `evals/` changes nothing an installed plugin executes, so by the
