@@ -89,6 +89,7 @@ Hard-reject rules:
 - **Fabricated ADR sections**: any heading meaning `Alternatives considered` or `Consequences` whose entries aren't direct quotes from cited source. The pact replaced retroactive ADRs with decision traces — invented alternatives or consequences are removed.
 - **Technical-debt sections**: any heading whose meaning is "Technical debt" — remove entirely. Doc-this does not produce technical-debt registers.
 - **Bug labelling**: any assertion whose meaning is "this is a bug" / "this is wrong". Observed behavior is recorded factually; calling it a bug is a judgment that belongs to the human reading the documentation, not to the agent.
+- **Reachability verdicts and unbounded absence**: any assertion whose meaning is "dead code" / "unused" / "unreachable" is removed. A claim of absence ("no caller", "no consumer") stays 🟢 only when it names its search method and scope per the pact; otherwise it becomes a 🔴 naming the route the search could not see.
 - **NFRs without a written contract**: any NFR whose only citation is a config value, middleware presence, retry policy, rate-limiter usage, or other observed-behavior signal. NFRs require a written non-functional contract per the pact. Remove the NFR; the underlying observation moves to `design.md` as a description of how the system behaves.
 
 When a rejection happens, log it in `<output_folder>/confidence-report.md` under a section titled "Pact violations rejected" with file path, line, and reason.
@@ -119,7 +120,7 @@ Run the full checklist in `references/review-checklist.md`. Headlines:
 
 - **Public endpoint coverage**: every endpoint in `external-surface.json` with `visibility: public` has ≥ 1 `@api` scenario in some unit
 - **UI coverage**: every `kind: ui` entry has ≥ 1 `@browser` scenario
-- **Private endpoint transitive coverage**: every `visibility: private` endpoint is reachable from at least one `@browser` or `@cli` scenario's call graph; flag candidates as dead code if no consumer
+- **Private endpoint transitive coverage**: every `visibility: private` endpoint is reachable from at least one `@browser` or `@cli` scenario's call graph; when no consumer is found, record the search boundary and a 🔴 for the routes it could not see — never a "dead code" label
 - **Cross-layer pairing**: any `@api` scenario in a UI-bearing project has a paired `@browser` scenario or an explicit `@browser-exempt` reason
 - **Externally observable language only**: flag scenario *steps* that leak internal component names (now including `Scheduler/Job/Worker/Consumer/Listener/Producer/Dispatcher` suffixes, `PascalCase.Method()` calls, owned-DB table/column names, DB procs, session keys, internal enums) — full list, grep starter, and exemptions (the Realization map, `design.md`, and external `@database` procs are exempt) in `references/review-checklist.md` §C.7. Confirm every reframed behavior kept its detail in the unit's Realization map (relocated, not deleted)
 - **Database coverage** (when `database_ownership ∈ {external, mixed}`): every `kind: "database"` entry in `external-surface.json` is referenced in ≥ 1 `@database`, `@browser`, or `@cli` scenario's call graph. Uncovered external DB entries are flagged.

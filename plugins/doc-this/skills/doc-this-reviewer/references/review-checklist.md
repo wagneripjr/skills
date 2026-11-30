@@ -12,6 +12,8 @@ These are the rules from `<plugin-root>/skills/doc-this/references/describe-only
 - [ ] No section meaning `Consequences` unless every entry is a quoted citation from a cited source
 - [ ] No section whose meaning is "Technical debt" anywhere
 - [ ] No bug labelling: no assertion whose meaning is "X is a bug / X is wrong"
+- [ ] No reachability verdict: no assertion whose meaning is "X is dead code / unused / unreachable"
+- [ ] Every claim of absence (no caller, no consumer, never written, not validated) names its search method and scope; a search narrower than the manifest, or blind to a route the system can use (reflection, string-built names, configuration wiring, callers outside the repository), demotes the claim to 🔴 naming that route
 - [ ] No NFR whose only citation is config-value, middleware, retry/circuit-breaker, rate-limiter, or other observed-behavior signal — NFRs require a written non-functional contract per the pact
 
 ## A1. Total Source Coverage (BLOCKING — REJECT)
@@ -60,7 +62,7 @@ Skip when `doc_level = minimal` (artifacts are embedded in `code-analysis.md`) o
 
 - [ ] Every entry in `external-surface.json` with `visibility: public` AND `kind ∈ {http, grpc, websocket}` has ≥ 1 `@api` scenario in some unit
 - [ ] No entry with `visibility: private` has an `@api` scenario (private = covered transitively)
-- [ ] Every `visibility: private` entry is reachable from at least one `@browser` or `@cli` scenario's call graph; if no consumer found anywhere, flag as dead-code candidate
+- [ ] Every `visibility: private` entry is reachable from at least one `@browser` or `@cli` scenario's call graph; when none is found, record the search and its boundary per the pact's "A claim of absence names where it looked" and a 🔴 naming the routes the search could not see (reflection, configuration wiring, callers outside the repository) — never a "dead code" label
 
 ### C.2 UI coverage
 
