@@ -43,7 +43,7 @@
       "name": "learning-capture",
       "source": "./plugins/learning-capture",
       "description": "Capture errors, corrections, missing capabilities and better approaches as structured .learnings/ entries under a pinned entry-format contract, with a nudge when a shell command fails",
-      "version": "1.0.0"
+      "version": "1.0.1"
     },
     {
       "name": "okf-maintain",

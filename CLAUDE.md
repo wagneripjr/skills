@@ -772,7 +772,7 @@ for the calculator's **static** leg. Six parts:
 `plugins/learning-capture/` carries the capture half of a learnings system: the workflow, the three
 `.learnings/` templates, the examples, the skill-extraction scaffold, and one `PostToolUse` Bash
 nudge, self-gated on `.learnings/`. Scoring, surfacing and reconciliation belong to whichever
-consumer reads the entries, not to this plugin. Five rules:
+consumer reads the entries, not to this plugin. Six rules:
 
 1. **The name is not `self-improving-agent`.** `tests/test-fr-bundle-3.mjs` asserts that directory
    absent as a core skill that left. A name that flipped that assertion would say the core skill
@@ -795,6 +795,14 @@ consumer reads the entries, not to this plugin. Five rules:
    `tool_response` as a bare output string with no exit code. There the nudge therefore rests on
    output patterns alone: the exit-code silence BUG-005 added cannot apply. The description is
    already read at session start, and injecting more there costs every session.
+6. **One corpus per project, with or without git.** `projectRoot` in `scripts/entries.mjs` finds the
+   root for the reader, bootstrap and the hook: the nearest `.git` entry, else the session directory, else
+   (session directory unknown) the nearest `.learnings/`. All three used the working directory
+   before, so a `cd` started a second corpus, reissued its ids, and missed the root `.gitignore`
+   that rule 4 reads. `.git` wins over a closer `.learnings/`, or a stray would keep attracting
+   entries. A known session directory wins over a `.learnings/` above it, or a stray in a workspace
+   folder would mix several projects. It never runs git and never climbs to the home directory.
+   `references/merge-stray-corpora.md` repairs a project that already has several.
 
 The regressions travelled with the code. The source repository's error-detector assertions
 (BUG-005's exit-code and isError silence, BUG-031's subagent silence, the self-gate, fail-open, and
@@ -930,8 +938,8 @@ plugins/                 # ONE DIRECTORY PER PLUGIN (FR-LAYOUT-1). Each holds .t
   skills/learning-capture/
     references/          # entry-format.md (THE contract) + fixtures/ (hand-written expectations),
                          #   examples, host-runtime
-    scripts/             # entries.mjs (reader + next-id), bootstrap.mjs (absent-by-decision),
-                         #   extract-skill.mjs
+    scripts/             # entries.mjs (reader, next-id, the one root lookup; self-contained),
+                         #   bootstrap.mjs (absent-by-decision), extract-skill.mjs
     assets/              # the three corpus templates
  postmortem/             # Production-incident postmortems — numbered spine, machine-readable frontmatter
   evals/                 # postmortem-checkout-latency-spike — the first tessl eval scenario.
@@ -1497,7 +1505,7 @@ the **same** number:
 | `.claude-plugin/marketplace.json` | that plugin's `.plugins[*].version` |
 
 Current: six solo plugins at **1.2.0**, `postmortem` at **1.3.1**, `okf-maintain` at **1.3.1**, `doc-this` at **1.4.0**,
-`farley-score` at **1.1.0**, `learning-capture` at **1.0.0**, Claude marketplace metadata **7.5.0**.
+`farley-score` at **1.1.0**, `learning-capture` at **1.0.1**, Claude marketplace metadata **7.5.0**.
 
 Note what earned that 1.1.1: adding `evals/` changes nothing an installed plugin executes, so by the
 table above it is a `test:` change and no bump at all. The bump is not describing the change, it is

@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 import { statSync } from 'node:fs';
+import { join } from 'node:path';
+import { corpusDir } from '../skills/learning-capture/scripts/entries.mjs';
 
 const ERROR_PATTERNS = [
   'error:', 'Error:', 'ERROR:', 'failed', 'FAILED', 'command not found', 'No such file',
@@ -12,11 +14,12 @@ function emitEmpty() {
   process.exit(0);
 }
 
-function learningsDir() {
+function existingCorpus() {
   try {
-    return statSync('.learnings').isDirectory();
+    const dir = corpusDir();
+    return statSync(dir).isDirectory() ? dir : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -33,7 +36,8 @@ async function readStdin() {
 }
 
 async function main() {
-  if (!learningsDir()) emitEmpty();
+  const corpus = existingCorpus();
+  if (!corpus) emitEmpty();
 
   const obj = await readStdin();
   if (obj && typeof obj === 'object' && (obj.agent_id || obj.agent_type)) emitEmpty();
@@ -71,7 +75,7 @@ async function main() {
   const running = cmdShort ? ` while running: ${cmdShort}` : '';
   const nudge =
     '<error-detected>\n' +
-    `A command error was detected${running}. Consider logging this to .learnings/ERRORS.md if:\n` +
+    `A command error was detected${running}. Consider logging this to ${join(corpus, 'ERRORS.md')} if:\n` +
     '- The error was unexpected or non-obvious\n' +
     '- It required investigation to resolve\n' +
     '- It might recur in similar contexts\n' +

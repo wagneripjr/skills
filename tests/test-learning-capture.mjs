@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
@@ -13,6 +13,7 @@ const CLAUDE_HOOKS = join(PLUGIN, 'hooks', 'hooks.json');
 const CODEX_HOOKS = join(PLUGIN, 'hooks', 'codex-hooks.json');
 const EXTRACT = join(SKILL_DIR, 'scripts', 'extract-skill.mjs');
 const BOOTSTRAP = join(SKILL_DIR, 'scripts', 'bootstrap.mjs');
+const ENTRIES = join(SKILL_DIR, 'scripts', 'entries.mjs');
 const ASSETS = join(SKILL_DIR, 'assets');
 const TEMPLATES = ['LEARNINGS.md', 'ERRORS.md', 'FEATURE_REQUESTS.md'];
 
@@ -23,8 +24,9 @@ for (const f of [DETECTOR, CLAUDE_HOOKS, CODEX_HOOKS, EXTRACT, BOOTSTRAP]) {
 const h = new Harness('learning-capture — fault nudge, bootstrap decision, skill extraction');
 const WORK = h.mkTemp('learning-capture-');
 
-const node = (script, { cwd, input = '', args = [] } = {}) => {
-  const r = spawnSync(process.execPath, [script, ...args], { cwd, input, encoding: 'utf8' });
+const { CLAUDE_PROJECT_DIR: _sessionDir, ...BASE_ENV } = process.env;
+const node = (script, { cwd, input = '', args = [], env = {} } = {}) => {
+  const r = spawnSync(process.execPath, [script, ...args], { cwd, input, encoding: 'utf8', env: { ...BASE_ENV, ...env } });
   return { rc: r.status ?? 1, out: (r.stdout ?? '').replace(/\n+$/, ''), err: r.stderr ?? '' };
 };
 const parsed = (out) => {
@@ -268,6 +270,82 @@ for (const [label, line] of [['hybrid .learnings/*.md', '.learnings/*.md'], ['a 
   const a = node(probe, { cwd });
   h.equal('learningsDecision is importable without running the CLI', a.out, 'may-create');
   h.check('and importing it wrote nothing', !existsSync(join(cwd, '.learnings')));
+}
+
+h.section('--- one corpus per project, whatever the working directory ---');
+const project = (name, { git, corpus = [], gitignore } = {}) => {
+  const root = join(WORK, `root-${name}`);
+  const sub = join(root, 'packages', 'api');
+  mkdirSync(sub, { recursive: true });
+  if (git === 'dir') mkdirSync(join(root, '.git'));
+  if (git === 'file') writeFileSync(join(root, '.git'), 'gitdir: /elsewhere\n');
+  for (const rel of corpus) mkdirSync(join(root, rel, '.learnings'), { recursive: true });
+  if (gitignore) writeFileSync(join(root, '.gitignore'), gitignore);
+  return { root: realpathSync(root), sub: realpathSync(sub) };
+};
+const corpusAt = (dir) => existsSync(join(dir, '.learnings', 'LEARNINGS.md'));
+const NO_PATH = { PATH: '' };
+for (const git of ['dir', 'file']) {
+  const { root, sub } = project(`git-${git}`, { git });
+  const a = node(BOOTSTRAP, { cwd: sub, env: NO_PATH });
+  h.check(`.git as a ${git}: bootstrap from a subdirectory creates the corpus at the root, with no git binary`, a.rc === 0 && corpusAt(root) && !existsSync(join(sub, '.learnings')), shown(a));
+  h.check(`.git as a ${git}: and prints the absolute corpus path`, a.out.includes(`corpus: ${join(root, '.learnings')}`), a.out);
+}
+{
+  const { root, sub } = project('git-stray', { git: 'dir', corpus: ['packages/api'] });
+  const a = node(BOOTSTRAP, { cwd: sub });
+  h.check('a stray corpus in a subdirectory does not attract the next one', a.rc === 0 && corpusAt(root) && !corpusAt(sub), shown(a));
+}
+{
+  const { root, sub } = project('git-arg', { git: 'dir' });
+  const a = node(BOOTSTRAP, { cwd: WORK, args: [sub] });
+  h.check('a session directory below the repository root resolves up to it', a.rc === 0 && corpusAt(root) && !corpusAt(sub), shown(a));
+}
+{
+  const { root, sub } = project('git-absent', { git: 'dir', gitignore: '.learnings/\n' });
+  const a = node(BOOTSTRAP, { cwd: sub });
+  h.check('absent-by-decision holds from a subdirectory', a.rc === 3 && !existsSync(join(root, '.learnings')) && !existsSync(join(sub, '.learnings')), shown(a));
+}
+{
+  const { root, sub } = project('plain-arg');
+  const a = node(BOOTSTRAP, { cwd: sub, args: [root], env: NO_PATH });
+  h.check('no git at all: the passed session directory gets the corpus', a.rc === 0 && corpusAt(root) && !existsSync(join(sub, '.learnings')), shown(a));
+  const b = node(BOOTSTRAP, { cwd: sub, env: NO_PATH });
+  h.check('no git at all: a later run from a subdirectory finds that corpus', b.rc === 0 && b.out.includes('decision: present') && !existsSync(join(sub, '.learnings')), shown(b));
+}
+{
+  const { root, sub } = project('plain-session', { corpus: ['packages/api'] });
+  const a = node(BOOTSTRAP, { cwd: sub, env: { CLAUDE_PROJECT_DIR: root } });
+  h.check('no git at all: CLAUDE_PROJECT_DIR names the root over a stray below it', a.rc === 0 && corpusAt(root) && !corpusAt(sub), shown(a));
+}
+{
+  const { root, sub } = project('plain-unrelated');
+  const a = node(BOOTSTRAP, { cwd: sub, env: { CLAUDE_PROJECT_DIR: OPTED_IN } });
+  h.check('a CLAUDE_PROJECT_DIR that does not contain the working directory is ignored', a.rc === 0 && corpusAt(sub) && !existsSync(join(root, '.learnings')) && !corpusAt(OPTED_IN), shown(a));
+}
+{
+  const { root, sub } = project('plain-parent', { corpus: ['.'] });
+  const a = node(BOOTSTRAP, { cwd: sub, args: [sub] });
+  h.check('no git at all: a corpus in a parent folder does not capture a session opened below it', a.rc === 0 && corpusAt(sub) && !corpusAt(root), shown(a));
+}
+for (const [label, opts] of [['a repository', { git: 'dir' }], ['a corpus', { corpus: ['.'] }]]) {
+  const { root, sub } = project(`home-${label.replace(/[^a-z]/g, '')}`, opts);
+  const a = node(BOOTSTRAP, { cwd: sub, env: { HOME: root, USERPROFILE: root, CLAUDE_PROJECT_DIR: root } });
+  h.check(`${label} in the home directory does not capture the projects below it`, a.rc === 0 && corpusAt(sub) && !corpusAt(root), shown(a));
+}
+{
+  const { root, sub } = project('ids', { git: 'dir', corpus: ['.'] });
+  const first = node(ENTRIES, { cwd: root, args: ['next-id', 'LRN'] }).out;
+  writeFileSync(join(root, '.learnings', 'LEARNINGS.md'), `## [${first}] insight\n`);
+  const second = node(ENTRIES, { cwd: sub, args: ['next-id', 'LRN'] }).out;
+  h.check('next-id from a subdirectory counts the project corpus', first.endsWith('-001') && second.endsWith('-002'), `${first} then ${second}`);
+}
+{
+  const { root, sub } = project('nudge', { git: 'dir', corpus: ['.'] });
+  const a = detect(sub, ERR_PAYLOAD);
+  h.check('the nudge fires from a subdirectory and names the root corpus', ctxOf(a.out).includes(join(root, '.learnings', 'ERRORS.md')), shown(a));
+  const stray = project('nudge-stray', { git: 'dir', corpus: ['packages/api'] });
+  h.equal('a stray corpus below the root does not switch the nudge on', detect(stray.sub, ERR_PAYLOAD).out, '{}');
 }
 
 h.section('--- templates ---');

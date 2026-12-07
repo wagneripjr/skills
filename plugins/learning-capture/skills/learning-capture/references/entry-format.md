@@ -19,7 +19,7 @@ The corpus is every regular file matching `*.md` directly inside `.learnings/`. 
 
 The capture skill writes `TYPE-YYYYMMDD-NNN`. `TYPE` is `LRN`, `ERR` or `FEAT`. `YYYYMMDD` is the UTC date of capture. `NNN` is the next three-digit sequence for that type and date across the whole corpus, starting at `001`, as printed by `node "<skill-dir>/scripts/entries.mjs" next-id <TYPE>`. Older entries may carry three-character alphanumeric suffixes such as `ERR-20250115-A3F`. Readers never validate an id: an id is whatever sits in the brackets.
 
-**Once written, an id never changes.** Ids are also cited from outside the corpus, for example in a document's `learnings:` frontmatter list or in a ledger row. Those citations rely on the id string alone.
+**Once written, an id never changes**, except when [merging stray corpora](merge-stray-corpora.md) finds two different entries under one id. Ids are also cited from outside the corpus, for example in a document's `learnings:` frontmatter list or in a ledger row. Those citations rely on the id string alone.
 
 ## Field lines
 

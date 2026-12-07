@@ -2,6 +2,7 @@
 import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { projectRoot } from './entries.mjs';
 
 export const TEMPLATES = ['LEARNINGS.md', 'ERRORS.md', 'FEATURE_REQUESTS.md'];
 export const ABSENT_BY_DECISION_EXIT = 3;
@@ -56,18 +57,19 @@ export function bootstrap(root, assets = ASSETS) {
 
 function main(argv) {
   if (argv.includes('-h') || argv.includes('--help')) {
-    process.stdout.write('Usage: bootstrap.mjs [repo-root]\n\nCreate .learnings/ with the entry templates, unless the repository removed it by decision.\nExit: 0 created or already present, 1 error, 3 absent-by-decision (nothing written).\n');
+    process.stdout.write('Usage: bootstrap.mjs [project-dir]\n\nCreate .learnings/ with the entry templates at the project root, unless the project removed it by decision.\nThe root is the nearest directory at or above project-dir that holds .git, else project-dir itself. git is never run.\nWith no project-dir and no .git, it is the nearest directory at or above the working directory that holds .learnings/.\nExit: 0 created or already present, 1 error, 3 absent-by-decision (nothing written).\n');
     return 0;
   }
   if (argv.length > 1) {
     process.stderr.write(`error: expected at most one argument, got ${argv.length}\n`);
     return 1;
   }
-  const root = resolve(argv[0] ?? process.cwd());
-  if (!isDirectory(root)) {
-    process.stderr.write(`error: not a directory: ${root}\n`);
+  const start = resolve(argv[0] ?? process.cwd());
+  if (!isDirectory(start)) {
+    process.stderr.write(`error: not a directory: ${start}\n`);
     return 1;
   }
+  const root = projectRoot(start, argv[0]);
   let result;
   try {
     result = bootstrap(root);
@@ -84,6 +86,7 @@ function main(argv) {
     );
     return ABSENT_BY_DECISION_EXIT;
   }
+  process.stdout.write(`corpus: ${join(root, '.learnings')}\n`);
   for (const name of result.created) process.stdout.write(`created: .learnings/${name}\n`);
   for (const name of result.kept) process.stdout.write(`kept: .learnings/${name}\n`);
   return 0;

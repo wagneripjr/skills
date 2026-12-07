@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -34,7 +35,7 @@ const FIELD_LINE = /^(?:\*\*([^*]+)\*\*|- ([^:]+)):\s*(.*?)\s*$/;
 const SEQUENTIAL = /^\d{3}$/;
 
 const USAGE = `usage:
-  entries.mjs next-id <${TYPES.join('|')}> [dir]   print the next sequential id for today (UTC); dir defaults to .learnings
+  entries.mjs next-id <${TYPES.join('|')}> [dir]   print the next sequential id for today (UTC); dir defaults to the project root's .learnings
   entries.mjs list [dir]                    print id<TAB>file<TAB>Status for every entry in the corpus
   entries.mjs --version
 exit: 0 ok | 1 error | 2 usage`;
@@ -60,6 +61,48 @@ export function parseEntries(text) {
     if (FIELDS.includes(name)) current.fields[name] = field[3];
   }
   return entries;
+}
+
+function real(path) {
+  try {
+    return realpathSync.native(path);
+  } catch {
+    return resolve(path);
+  }
+}
+
+function home() {
+  try {
+    return real(homedir());
+  } catch {
+    return null;
+  }
+}
+
+function selfAndAncestorsBelowHome(start) {
+  const stop = home();
+  const dirs = [start];
+  let dir = start;
+  while (dir !== stop) {
+    dir = dirname(dir);
+    if (dir === stop || dir === dirname(dir)) break;
+    dirs.push(dir);
+  }
+  return dirs;
+}
+
+export function projectRoot(start = process.cwd(), sessionDir = process.env.CLAUDE_PROJECT_DIR) {
+  const from = real(start);
+  const candidates = selfAndAncestorsBelowHome(from);
+  const repository = candidates.find((dir) => existsSync(join(dir, '.git')));
+  if (repository) return repository;
+  const session = sessionDir ? real(sessionDir) : null;
+  if (candidates.includes(session)) return session;
+  return candidates.find((dir) => existsSync(join(dir, '.learnings'))) ?? from;
+}
+
+export function corpusDir() {
+  return join(projectRoot(), '.learnings');
 }
 
 export function corpusFiles(dir) {
@@ -108,11 +151,11 @@ export function main(argv) {
       return 0;
     }
     if (command === 'next-id' && rest.length >= 1 && rest.length <= 2 && TYPES.includes(rest[0])) {
-      process.stdout.write(`${nextId(rest[0], rest[1] ?? '.learnings')}\n`);
+      process.stdout.write(`${nextId(rest[0], rest[1] ?? corpusDir())}\n`);
       return 0;
     }
     if (command === 'list' && rest.length <= 1) {
-      const dir = rest[0] ?? '.learnings';
+      const dir = rest[0] ?? corpusDir();
       for (const entry of readCorpus(dir)) {
         process.stdout.write(`${entry.id}\t${join(dir, entry.file)}\t${entry.fields.Status ?? ''}\n`);
       }
