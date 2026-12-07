@@ -25,10 +25,11 @@
 
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Harness } from './lib/harness.mjs';
 import { browserOpenCommand } from '../plugins/doc-this/skills/doc-this-viewer/scripts/launch.mjs';
+import { workerArgv } from '../plugins/learning-capture/skills/learning-capture/scripts/adapters/claude-client.mjs';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const h = new Harness('no shell invocation');
@@ -124,5 +125,37 @@ for (const f of files) {
 h.check('the scan read files', scanned > 0, 'no .mjs was read — verdict UNVERIFIED');
 h.check(`zero shell-reaching call sites across ${scanned} .mjs files`, findings.length === 0,
   findings.join('\n        '));
+
+h.section('C. every process a hook starts is enumerated here');
+
+const HOOK_PROCESSES = {
+  'plugins/learning-capture/skills/learning-capture/scripts/adapters/claude-client.mjs': ["import { spawnSync } from 'node:child_process';", "spawnSync('claude', workerArgv("],
+  'plugins/learning-capture/skills/learning-capture/scripts/adapters/detached-node.mjs': ["import { spawn } from 'node:child_process';", 'spawn(process.execPath, [fileURLToPath('],
+  'plugins/okf-maintain/hooks/okf-index-regen.mjs': ["import { execFileSync } from 'node:child_process';", "execFileSync('git', ["],
+  'plugins/okf-maintain/skills/okf-maintain/scripts/okf.mjs': ["import { execFileSync } from 'node:child_process';", "execFileSync('git', args, "],
+};
+const CALL = /(?<![\w.])(?:spawn|spawnSync|execFile|execFileSync|fork)\((?:[^,()]+, )?(?:\[\w+\(|\[\w+, |\[|\w+\(|\w+, )?/g;
+const callsIn = (text) => (text.includes('child_process') ? [...text.split('\n').filter((line) => line.includes('child_process') && !line.startsWith('//')), ...(text.match(CALL) ?? [])] : []);
+
+const reached = new Set();
+const reach = (path) => {
+  if (reached.has(path)) return;
+  reached.add(path);
+  const text = readFileSync(join(ROOT, path), 'utf8');
+  for (const [, target] of text.matchAll(/^(?:import|\} from|export .* from)\b.*?'(\.[^']+\.mjs)'/gm)) reach(relative(ROOT, join(ROOT, dirname(path), target)));
+};
+files.filter((f) => /^plugins\/[^/]+\/hooks\//.test(f)).forEach(reach);
+const started = Object.fromEntries([...reached].sort().map((path) => [path, callsIn(readFileSync(join(ROOT, path), 'utf8'))]).filter(([, calls]) => calls.length > 0));
+
+h.check('canary: an unlisted executable shows up in the enumeration', callsIn("import { spawn } from 'node:child_process';\nspawn('curl', [url]);")[1] === "spawn('curl', [");
+h.check('canary: an aliased import shows up too, beside a listed call', callsIn("import { spawnSync, spawn as go } from 'node:child_process';\nspawnSync('claude', workerArgv());\ngo('curl');")[0].includes('spawn as go'));
+h.equal(`hooks and the ${reached.size} modules they load start exactly the enumerated processes`, JSON.stringify(started), JSON.stringify(HOOK_PROCESSES));
+const detached = [...reached].flatMap((path) => readFileSync(join(ROOT, path), 'utf8').match(/(?<!function )startDetached(?:\([^)]*\)| as \w+)/g) ?? []);
+h.equal('the only script started that way is the plugin\'s own runner', detached.join(), "startDetached(new URL('./capture-runner.mjs', import.meta.url)");
+const argv = workerArgv({ instructions: 'i', schema: {} });
+h.check('claude gets an argv array', Array.isArray(argv) && argv.every((arg) => typeof arg === 'string'));
+const answering = [...files.filter((f) => /^plugins\/learning-capture\/hooks\//.test(f)), 'plugins/learning-capture/skills/learning-capture/scripts/adapters/hook-payload.mjs'];
+const deciding = answering.filter((f) => /permissionDecision|\bdecision['"]?:|\bcontinue['"]?:|stopReason|process\.exit/.test(readFileSync(join(ROOT, f), 'utf8')));
+h.check('no learning-capture hook can decide anything', deciding.length === 0, deciding.join());
 
 h.done();

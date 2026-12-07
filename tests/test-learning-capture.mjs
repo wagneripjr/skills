@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { Harness, skip } from './lib/harness.mjs';
 
@@ -14,6 +14,7 @@ const CODEX_HOOKS = join(PLUGIN, 'hooks', 'codex-hooks.json');
 const EXTRACT = join(SKILL_DIR, 'scripts', 'extract-skill.mjs');
 const BOOTSTRAP = join(SKILL_DIR, 'scripts', 'bootstrap.mjs');
 const ENTRIES = join(SKILL_DIR, 'scripts', 'entries.mjs');
+const APPEND = join(SKILL_DIR, 'scripts', 'append.mjs');
 const ASSETS = join(SKILL_DIR, 'assets');
 const TEMPLATES = ['LEARNINGS.md', 'ERRORS.md', 'FEATURE_REQUESTS.md'];
 
@@ -264,12 +265,10 @@ for (const [label, line] of [['hybrid .learnings/*.md', '.learnings/*.md'], ['a 
   h.check('a root that is not a directory exits 1 and creates nothing', a.rc === 1 && !existsSync(join(WORK, 'no-such-root')), shown(a));
 }
 {
-  const cwd = bootIn('import');
-  const probe = join(cwd, 'probe.mjs');
-  writeFileSync(probe, `import { learningsDecision } from ${JSON.stringify(pathToFileURL(BOOTSTRAP).href)};\nprocess.stdout.write(learningsDecision(process.cwd()));\n`);
-  const a = node(probe, { cwd });
-  h.equal('learningsDecision is importable without running the CLI', a.out, 'may-create');
-  h.check('and importing it wrote nothing', !existsSync(join(cwd, '.learnings')));
+  const cwd = bootIn('symlink');
+  symlinkSync(SKILL_DIR, join(cwd, 'linked-skill'), 'dir');
+  const a = node(join(cwd, 'linked-skill', 'scripts', 'bootstrap.mjs'), { cwd, args: [cwd] });
+  h.check('bootstrap works when the skill folder is reached through a symlink', a.rc === 0 && existsSync(join(cwd, '.learnings', 'LEARNINGS.md')), shown(a));
 }
 
 h.section('--- one corpus per project, whatever the working directory ---');
@@ -335,10 +334,11 @@ for (const [label, opts] of [['a repository', { git: 'dir' }], ['a corpus', { co
 }
 {
   const { root, sub } = project('ids', { git: 'dir', corpus: ['.'] });
-  const first = node(ENTRIES, { cwd: root, args: ['next-id', 'LRN'] }).out;
-  writeFileSync(join(root, '.learnings', 'LEARNINGS.md'), `## [${first}] insight\n`);
-  const second = node(ENTRIES, { cwd: sub, args: ['next-id', 'LRN'] }).out;
-  h.check('next-id from a subdirectory counts the project corpus', first.endsWith('-001') && second.endsWith('-002'), `${first} then ${second}`);
+  const env = { XDG_STATE_HOME: join(WORK, 'state') };
+  const input = '## [LRN] insight\n\n**Status**: pending\n';
+  const ids = [root, sub].map((cwd) => node(APPEND, { cwd, input, env }).out.split(' ')[1]);
+  h.check('an append from a subdirectory counts the project corpus', ids[0]?.endsWith('-001') && ids[1]?.endsWith('-002'), ids.join());
+  h.equal('and the reader lists that corpus from there', node(ENTRIES, { cwd: sub, args: ['list'] }).out.split('\n').length, 2);
 }
 {
   const { root, sub } = project('nudge', { git: 'dir', corpus: ['.'] });
@@ -346,6 +346,8 @@ for (const [label, opts] of [['a repository', { git: 'dir' }], ['a corpus', { co
   h.check('the nudge fires from a subdirectory and names the root corpus', ctxOf(a.out).includes(join(root, '.learnings', 'ERRORS.md')), shown(a));
   const stray = project('nudge-stray', { git: 'dir', corpus: ['packages/api'] });
   h.equal('a stray corpus below the root does not switch the nudge on', detect(stray.sub, ERR_PAYLOAD).out, '{}');
+  const elsewhere = node(DETECTOR, { cwd: OPTED_OUT, input: ERR_PAYLOAD, env: { CLAUDE_PROJECT_DIR: root } });
+  h.check('after a cd into another project the nudge still names the session\'s corpus', ctxOf(elsewhere.out).includes(join(root, '.learnings', 'ERRORS.md')), shown(elsewhere));
 }
 
 h.section('--- templates ---');

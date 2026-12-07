@@ -1,0 +1,16 @@
+{
+  "covers": "A workaround for a tool that reports success when it has nothing to return.",
+  "entries": [
+    {
+      "label": "terraform output -raw exits 0 with a warning on stdout when the state is empty; use -json with jq -e",
+      "types": [
+        "LRN",
+        "ERR"
+      ],
+      "must": [
+        "terraform output|output -raw",
+        "json|jq"
+      ]
+    }
+  ]
+}

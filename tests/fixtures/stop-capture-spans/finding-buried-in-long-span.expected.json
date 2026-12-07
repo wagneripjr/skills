@@ -1,0 +1,16 @@
+{
+  "covers": "One finding in the middle of a long feature session that never mentions it again.",
+  "entries": [
+    {
+      "label": "go test reuses a cached pass when the changed file is read by a child process; use -count=1",
+      "types": [
+        "LRN",
+        "ERR"
+      ],
+      "must": [
+        "count[= ]1",
+        "cach(e|ing)"
+      ]
+    }
+  ]
+}

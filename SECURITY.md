@@ -2,7 +2,7 @@
 
 ## Scope
 
-This repository ships ten plugins, one directory each under `plugins/`. They are
+This repository ships eleven plugins, one directory each under `plugins/`. They are
 Markdown skill definitions plus zero-dependency Node hooks and scripts (and, in `farley-score`,
 a stdlib-only Python calculator) that run
 **locally, inside your own Claude Code session**. There is no hosted service and no
@@ -21,6 +21,15 @@ Worth knowing before you install:
 - `doc-this-reviewer`'s optional cross-review step invokes the `agy` (Antigravity) CLI, which
   sends the generated specs to a third-party model. It is opt-in, skips cleanly when `agy` is
   not installed, and is never required — but treat it as egress when you do enable it.
+- `learning-capture` starts a background `claude -p` run after a Claude Code reply, in projects that
+  have a `.learnings/` folder, once the transcript has grown by 10,000 bytes. It sends the new part of
+  the transcript, trimmed, and the headings and first lines of recent `.learnings/` entries, through
+  your own Claude client and nowhere else. If `ANTHROPIC_API_KEY` is set, the client uses that key.
+  The run has no tools, hooks, plugins or MCP servers, and does not open files the transcript
+  mentions. The plugin appends the entries it proposes to `.learnings/`. It is told never to copy a
+  secret, which is an instruction to a model and not a guarantee: review a tracked `.learnings/`
+  before you push it. Removing the folder turns the capture off. Its state is kept in
+  `$XDG_STATE_HOME/learning-capture`, or `~/.local/state/learning-capture`.
 - `farley-score`'s optional Jev signal judge sends each test method's source, setup and imports
   to `api.typesafe.ai`. It runs only when `TYPESAFE_API_KEY` is set, `uv` is installed, **and**
   you agree to it on that run. A key already present in your environment is not treated as
@@ -29,13 +38,15 @@ Worth knowing before you install:
 
 ## Contributor tooling
 
-The above covers the plugins as installed. One *development* command in this repository also
-leaves your machine, and it is opt-in:
+The above covers the plugins as installed. Two *development* commands in this repository also
+send something off your machine, and both are opt-in:
 
 - `tessl review run quality` — used by `tests/test-tessl-quality-gate.mjs` and documented in the
   README — uploads the reviewed plugin to tessl's hosted grading service. It is never run by the
   plugins, never run automatically, and is not required to contribute. Do not point it at a skill
   containing confidential material.
+- `node scripts/measure-capture-model.mjs` sends the synthetic spans in
+  `tests/fixtures/stop-capture-spans/` through your own Claude client, and spends your quota.
 
 ## Reporting a vulnerability
 

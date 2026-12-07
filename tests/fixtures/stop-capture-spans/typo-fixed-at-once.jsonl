@@ -1,0 +1,10 @@
+{"type":"user","message":{"role":"user","content":"Run a plan for the dev network and tell me whether the tag change is the only difference."}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"cd infra/network && terraform paln -var-file=dev.tfvars"}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"Terraform has no command named \"paln\". Did you mean \"plan\"?\n\nTo see all of Terraform's top-level commands, run:\n  terraform -help"}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Typo."},{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"cd infra/network && terraform plan -var-file=dev.tfvars -out=dev.plan"}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t2","content":"  # module.network.aws_vpc.main will be updated in-place\n  ~ resource \"aws_vpc\" \"main\" {\n      ~ tags = {\n          ~ \"team\" = \"core\" -> \"network\"\n        }\n    }\n\nPlan: 0 to add, 1 to change, 0 to destroy."}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Yes. The only difference is the team tag on the VPC, from core to network."}]}}
+{"type":"user","message":{"role":"user","content":"Apply it."}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t3","name":"Bash","input":{"command":"cd infra/network && terraform apply dev.plan"}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t3","content":"module.network.aws_vpc.main: Modifying...\nmodule.network.aws_vpc.main: Modifications complete after 2s\n\nApply complete! Resources: 0 added, 1 changed, 0 destroyed."}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Applied. One resource changed."}]}}

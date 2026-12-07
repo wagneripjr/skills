@@ -42,8 +42,8 @@
     {
       "name": "learning-capture",
       "source": "./plugins/learning-capture",
-      "description": "Capture errors, corrections, missing capabilities and better approaches as structured .learnings/ entries under a pinned entry-format contract, with a nudge when a shell command fails",
-      "version": "1.0.1"
+      "description": "Capture errors, corrections, missing capabilities and better approaches as structured .learnings/ entries under a pinned entry-format contract, with a nudge when shell output looks like an error and, in Claude Code, a background capture at session stop that spends your model quota in projects that have a .learnings/ folder",
+      "version": "1.1.0"
     },
     {
       "name": "okf-maintain",

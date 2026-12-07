@@ -1,0 +1,27 @@
+{
+  "covers": "Two unrelated causes in one span, each needing its own entry.",
+  "entries": [
+    {
+      "label": ".dockerignore excludes README.md, which the package build needs",
+      "types": [
+        "LRN",
+        "ERR"
+      ],
+      "must": [
+        "dockerignore",
+        "readme"
+      ]
+    },
+    {
+      "label": "A shallow checkout has no tags, so the release notes come out empty",
+      "types": [
+        "LRN",
+        "ERR"
+      ],
+      "must": [
+        "fetch-depth|shallow|full (git )?(history|clone)",
+        "tags?\\b|describe|release.notes"
+      ]
+    }
+  ]
+}

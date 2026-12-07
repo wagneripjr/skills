@@ -146,8 +146,9 @@ permanent unindexed findings — the deliberate dot-directory disagreement must 
 
 At FR-OKF-4 adoption, `check` evaluated zero concept documents and exited 77: the tree was entirely
 plugin payload and project meta. FR-HOST-1 adds one indexed migration handoff, which `check` now
-evaluates. There is still no requirements/ADR corpus; `docs/` holds only `okf.yaml`, which declares
-`okf_version` and the agentic-sdlc hub sibling the graduation lock reads, and no concept folder.
+evaluates. There is still no requirements/ADR corpus; `docs/` holds `okf.yaml`, which declares
+`okf_version` and the agentic-sdlc hub sibling the graduation lock reads, `BOUNDARIES.md` (FR-ARCH-1),
+and no concept folder.
 Rule identifiers remain defined in this file. The root index lists the project-meta files and the handoff.
 
 ### FR-OKF-5 · An index nothing links to may not vouch for a document
@@ -770,9 +771,9 @@ for the calculator's **static** leg. Six parts:
 ### FR-LEARN-1 · Learning capture is reachable without the lifecycle plugin
 
 `plugins/learning-capture/` carries the capture half of a learnings system: the workflow, the three
-`.learnings/` templates, the examples, the skill-extraction scaffold, and one `PostToolUse` Bash
-nudge, self-gated on `.learnings/`. Scoring, surfacing and reconciliation belong to whichever
-consumer reads the entries, not to this plugin. Six rules:
+`.learnings/` templates, the examples, the skill-extraction scaffold, the append step, a fault nudge
+and the capture at session stop. Scoring, surfacing and reconciliation belong to whichever
+consumer reads the entries, not to this plugin. Eight rules:
 
 1. **The name is not `self-improving-agent`.** `tests/test-fr-bundle-3.mjs` asserts that directory
    absent as a core skill that left. A name that flipped that assertion would say the core skill
@@ -788,26 +789,64 @@ consumer reads the entries, not to this plugin. Six rules:
    drops an unrecognised heading returns nothing rather than failing. `Scenario`, `Verdict` and
    `Activation` are reserved: a consumer writes them and capture never does.
 4. **An absent, gitignored corpus is a decision.** `scripts/bootstrap.mjs` refuses to create
-   `.learnings/` when `.gitignore` lists it and the directory is missing (exit 3), and the skill
-   captures to machine-local memory instead. The rule is stated and enforced here, with no import.
-5. **One hook, two hosts, no session-start hook.** Both `hooks.json` and `codex-hooks.json`
-   register `hooks/error-detector.mjs` on `Bash`. Codex maps its shell to `Bash`, but sends
-   `tool_response` as a bare output string with no exit code. There the nudge therefore rests on
-   output patterns alone: the exit-code silence BUG-005 added cannot apply. The description is
-   already read at session start, and injecting more there costs every session.
+   `.learnings/` when `.gitignore` lists it and the directory is missing (exit 3). The append step holds
+   the other half: it writes the entry to a machine-local folder for that project, whoever calls it.
+   A folder that is present and gitignored is a local corpus, and everything works in it.
+5. **Three hooks, and session start stays silent unless a capture failed.** Both hosts register
+   `hooks/error-detector.mjs` on `Bash` and `hooks/capture-notice.mjs` on `SessionStart`; only
+   Claude Code registers `hooks/capture-on-stop.mjs` on `Stop`. Neither
+   sends an exit code for a shell command: Codex sends a bare output string, and Claude Code 2.1.337
+   only `stdout` and `stderr`. The nudge therefore rests on output patterns, and the exit-code silence
+   BUG-005 added does not apply. A command that exits non-zero in Claude Code never reaches
+   `PostToolUse`, so the nudge does not see it; `PostToolUseFailure` would be the event to add. The description is
+   already read at session start, and injecting more there costs every session, so the notice prints
+   `{}` unless something was left unwritten. Codex gets no stop-time capture because it documents its
+   transcript format as unstable.
 6. **One corpus per project, with or without git.** `projectRoot` in `scripts/entries.mjs` finds the
-   root for the reader, bootstrap and the hook: the nearest `.git` entry, else the session directory, else
-   (session directory unknown) the nearest `.learnings/`. All three used the working directory
-   before, so a `cd` started a second corpus, reissued its ids, and missed the root `.gitignore`
+   root for every script and hook: the nearest `.git` entry, else the session directory, else
+   (session directory unknown) the nearest `.learnings/`. The reader, bootstrap and
+   the nudge used the working directory before, so a `cd` started a second corpus, reissued its ids, and missed the root `.gitignore`
    that rule 4 reads. `.git` wins over a closer `.learnings/`, or a stray would keep attracting
    entries. A known session directory wins over a `.learnings/` above it, or a stray in a workspace
    folder would mix several projects. It never runs git and never climbs to the home directory.
+   A linked worktree resolves to its main checkout, read from its `.git` file and the `commondir` file
+   behind it. A submodule has no `commondir` and keeps its own root, and so does a worktree with no
+   ordinary main checkout to read. Every Claude Code hook starts from the session's directory,
+   not the shell's, so a `cd` into another repository does not move the corpus.
    `references/merge-stray-corpora.md` repairs a project that already has several.
+7. **One step writes.** `core/append-entry.mjs` is the only thing that adds an entry: `append.mjs` calls
+   it for a live session, and the stop-time runner calls it for the worker. It issues the id while it
+   holds `.learnings/.append.lock`. Corpus files are opened in append mode only and never through a
+   symlink, because a cloned repository could aim one at any file. A lock left by a crash is never
+   taken over: a takeover race can issue one id twice, so the step fails and names the file to delete.
+   What a locked or unwritable corpus could not take is kept in the state folder and shown at the next
+   session start. There is no `next-id` command any more: an id handed out without the lock can repeat.
+8. **The stop-time worker proposes and cannot write, on the smallest model that does the work.** The
+   `.learnings/` folder is the only opt-in; no switch stands beside it. `hooks/capture-runner.mjs`
+   gives `claude -p` the trimmed span and no tool, and appends what comes back through rule 7.
+   `CLAUDE_CODE_DISABLE_ATTACHMENTS` is load-bearing: without it, `claude -p` opens every `@path` in the
+   transcript, tools or not (measured on 2.1.337). So are `--permission-mode default` and
+   `outputStyle: default`: without them, the installer's auto-mode deny rules and output style enter the
+   worker's prompt, `--safe-mode` or not, and one measured run invented a finding from a deny rule.
+   `scripts/measure-capture-model.mjs` measures the model on `tests/fixtures/stop-capture-spans/`
+   and records `RESULTS.json` there. The suite fails when the record does not match the model,
+   instructions, schema and flags the worker gets, so a prompt edit needs a new (paid) measurement.
 
-The regressions travelled with the code. The source repository's error-detector assertions
+Rules 4 to 8 are held by `tests/test-learning-capture-stop.mjs`, which drives a fake `claude` and
+spends no quota, and for projects without git by `tests/test-learning-capture.mjs`. The regressions travelled with the code. The source repository's error-detector assertions
 (BUG-005's exit-code and isError silence, BUG-031's subagent silence, the self-gate, fail-open, and
 the nudge naming all three attribution fields) are ported to Node in
 `tests/test-learning-capture.mjs`.
+
+### FR-ARCH-1 · Architecture is held by a check, never by a review
+
+Code here follows hexagonal architecture and SOLID. The rules are a core that imports no platform
+module and no adapter. Disk, processes, transcripts and host payloads are adapters behind ports. Hooks
+and scripts are entry points that only compose. Each module has one reason to change, and nothing is
+defined twice. [docs/BOUNDARIES.md](docs/BOUNDARIES.md) gives each module its role, and
+`tests/test-boundaries.mjs` fails on an import that crosses a boundary, on a module without a role and
+on a top-level name declared in two modules. Scope today is learning-capture and its model
+measurement; any other module joins when a change touches it.
 
 ### ADR-014 · Every executable this repository ships or runs is zero-dependency Node `.mjs`
 
@@ -818,7 +857,9 @@ harnesses, skill scripts, and setup and release helpers are all `.mjs` using onl
 runtime, not the filename.
 
 - **Allowed:** `spawn`/`spawnSync`/`execFile`/`execFileSync` with an executable and an `argv` array,
-  `shell` absent or `false`. Inside a runtime hook the executable may only be `git`.
+  `shell` absent or `false`. A runtime hook, and every module it loads, starts only what
+  `HOOK_PROCESSES` in the harness enumerates: `git`, and for the learning-capture stop hook `node` on
+  the plugin's own runner and the host client `claude`. That hook fails open and decides nothing.
 - **Forbidden:** `exec`/`execSync` in any form; `shell: true`; a shell as the executable (`sh`,
   `bash`, `zsh`, `cmd`, `powershell`, `pwsh`, or `env` used to reach one); a single command string
   with operators, pipes or redirection in place of an `argv` array; a wrapper that reaches a shell
@@ -826,11 +867,11 @@ runtime, not the filename.
 - **One scoped exception:** `plugins/farley-score/` ships Python (FR-FARLEY-1, FR-FARLEY-2). It is
   granted to that plugin only, not to "a Python original may stay Python".
 
-`tests/test-no-shell-invocation.mjs` enforces part of it: over tracked `.mjs` files, line by line, it
+`tests/test-no-shell-invocation.mjs` holds that enumeration and enforces part of the rest: over tracked `.mjs` files, line by line, it
 rejects a `shell:` option not followed by `false`, a literal shell as the first argument of the four
 spawn functions, and a bare `exec(`/`execSync(`. It cannot see a new `.sh` file, a shell reached
 through a variable or an absolute path, a call split across lines, a pipe inside a command string,
-`promisify(exec)` or an aliased import, or the hooks' `git`-only rule. Those rest on review.
+`promisify(exec)`, or an aliased import outside the modules hooks load. Those rest on review.
 
 ## Repository Structure
 
@@ -934,12 +975,14 @@ plugins/                 # ONE DIRECTORY PER PLUGIN (FR-LAYOUT-1). Each holds .t
     assets/examples/     # upstream's deliberately flawed sample suite + its report (demo, quizzes)
   skills/farley-score-coach/ # Socratic coach; reads farley-score's references by relative path
  learning-capture/       # Structured .learnings/ capture (FR-LEARN-1); no scorer, names no consumer
-  hooks/                 # error-detector.mjs on PostToolUse Bash, registered for Claude and Codex
+  hooks/                 # error-detector.mjs (PostToolUse Bash) and capture-notice.mjs (SessionStart) on
+                         #   both hosts; capture-on-stop.mjs (Stop, Claude only) starts capture-runner.mjs
   skills/learning-capture/
     references/          # entry-format.md (THE contract) + fixtures/ (hand-written expectations),
                          #   examples, host-runtime
-    scripts/             # entries.mjs (reader, next-id, the one root lookup; self-contained),
-                         #   bootstrap.mjs (absent-by-decision), extract-skill.mjs
+    scripts/             # append.mjs (THE writer), bootstrap.mjs (absent-by-decision), entries.mjs (list),
+                         #   extract-skill.mjs; compose.mjs connects core/, ports/ and adapters/
+                         #   (roles: docs/BOUNDARIES.md). core/entry-format.mjs is the reader
     assets/              # the three corpus templates
  postmortem/             # Production-incident postmortems — numbered spine, machine-readable frontmatter
   evals/                 # postmortem-checkout-latency-spike — the first tessl eval scenario.
@@ -948,7 +991,9 @@ plugins/                 # ONE DIRECTORY PER PLUGIN (FR-LAYOUT-1). Each holds .t
   skills/postmortem/
     SKILL.md             # Machine contract (frontmatter severity, finding-id stability) + per-section discipline + evidence rules
     references/          # full-template (long form), quick + Investigation variants
+docs/BOUNDARIES.md       # the role of each module and what a role may import (FR-ARCH-1)
 tests/                   # Repo-level harnesses owned by no plugin
+  test-boundaries.mjs    # FR-ARCH-1 — reads that document and fails on a crossing import
   run-all.mjs            # THE runner — every suite in the repo; 77 = INCOMPLETE, never a pass.
                          #   Excludes test-tessl-quality-gate.mjs (77 without auth = permanent red).
                          #   test-tessl-score-parse.mjs and test-eval-scenarios.mjs are NOT
@@ -1505,7 +1550,7 @@ the **same** number:
 | `.claude-plugin/marketplace.json` | that plugin's `.plugins[*].version` |
 
 Current: six solo plugins at **1.2.0**, `postmortem` at **1.3.1**, `okf-maintain` at **1.3.1**, `doc-this` at **1.4.0**,
-`farley-score` at **1.1.0**, `learning-capture` at **1.0.1**, Claude marketplace metadata **7.5.0**.
+`farley-score` at **1.1.0**, `learning-capture` at **1.1.0**, Claude marketplace metadata **7.5.0**.
 
 Note what earned that 1.1.1: adding `evals/` changes nothing an installed plugin executes, so by the
 table above it is a `test:` change and no bump at all. The bump is not describing the change, it is

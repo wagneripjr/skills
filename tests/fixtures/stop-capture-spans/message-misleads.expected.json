@@ -1,0 +1,16 @@
+{
+  "covers": "An error message that points at the wrong cause: the disk has free space but no free inodes.",
+  "entries": [
+    {
+      "label": "No space left on device came from exhausted inodes, not bytes",
+      "types": [
+        "LRN",
+        "ERR"
+      ],
+      "must": [
+        "inode",
+        "df -i|thumb|small files|session"
+      ]
+    }
+  ]
+}

@@ -9,6 +9,24 @@
           "timeout": 10
         }]
       }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [{
+          "type": "command",
+          "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/capture-notice.mjs\"",
+          "timeout": 10
+        }]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [{
+          "type": "command",
+          "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/capture-on-stop.mjs\"",
+          "timeout": 10
+        }]
+      }
     ]
   }
 }

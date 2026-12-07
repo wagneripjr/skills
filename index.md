@@ -17,3 +17,7 @@ okf_version: "0.2"
 * [Third-Party Notices](THIRD-PARTY-NOTICES.md)
 * [Wagner Skills](CLAUDE.md)
 * [wagner-skills](README.md)
+
+# Subdirectories
+
+* [docs](docs/index.md) - The role of each module of the learning-capture plugin and its model measurement (core, port, adapter or entry point), and the imports each role may make.

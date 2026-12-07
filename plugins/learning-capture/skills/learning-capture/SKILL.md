@@ -11,9 +11,11 @@ Log learnings, errors, and feature requests to structured markdown files in `.le
 
 The entry grammar is a contract other tools read: [references/entry-format.md](references/entry-format.md). Worked entries: [references/examples.md](references/examples.md). Claude Code versus Codex: [references/host-runtime.md](references/host-runtime.md). `<skill-dir>` below is the directory holding this `SKILL.md`.
 
-**One corpus per project, at its root.** `<corpus>` below is the absolute `.learnings` path that bootstrap prints. Use it in every read, search and append, and read every `.learnings/` in this document as that directory. A bare `.learnings/` resolves against the shell's current directory, so after a `cd` it starts a second corpus that no later session reads and whose ids repeat the first one's. A project that already has several: [references/merge-stray-corpora.md](references/merge-stray-corpora.md).
+**One corpus per project, at its root.** `<corpus>` below is the absolute `.learnings` path that bootstrap prints. Use it in every read and search, and read every `.learnings/` in this document as that directory. A bare `.learnings/` resolves against the shell's current directory, which after a `cd` is not the project's corpus. A project that already has several: [references/merge-stray-corpora.md](references/merge-stray-corpora.md).
 
 ## Quick Reference
+
+"Log to" means the [append step](#append), never a file edit.
 
 | Situation | Trigger Phrases | Action |
 |-----------|----------------|--------|
@@ -24,6 +26,7 @@ The entry grammar is a contract other tools read: [references/entry-format.md](r
 | Knowledge was outdated | User provides info you didn't know, docs are stale | Log to `.learnings/LEARNINGS.md`, category `knowledge_gap` |
 | Found better approach | Discovered during investigation or review | Log to `.learnings/LEARNINGS.md`, category `best_practice` |
 | Applied an adversarial-review finding | A review job's finding was fixed this turn | Log to `.learnings/LEARNINGS.md`, category `review_finding`, with `**Review**: <job-id>`, in the same turn as the fix |
+| Session start reports failed captures | `<learning-capture-failed>` in the context | Tell the user, then run the `--retry` command it names |
 | Similar to existing entry | `grep -r "keyword" "<corpus>"` finds a match | Link with `See Also`, consider a priority bump |
 | Broadly applicable learning | Recurring 3+ times, useful cross-project | Promote — see the decision tree below |
 | More than one `.learnings/` in the project | "learnings are in several folders" | Merge them: [references/merge-stray-corpora.md](references/merge-stray-corpora.md) |
@@ -37,7 +40,7 @@ Run the bundled script before the first read or write of a session, even when `.
 node "<skill-dir>/scripts/bootstrap.mjs" "<project-dir>"
 ```
 
-`<project-dir>` is the directory the session was opened in, not wherever the shell is now. The root is the nearest directory at or above it that holds `.git`. A project without git works the same way: its root is `<project-dir>` itself. The script never runs git, and it never climbs to the home directory.
+`<project-dir>` is the directory the session was opened in, not wherever the shell is now. The root is the nearest directory at or above it that holds `.git`. A linked worktree resolves to its main checkout, so every worktree of a repository shares one corpus, and an entry logged from one is an uncommitted change in the main checkout. A submodule resolves to itself. So does a worktree with no ordinary main checkout to read: a bare repository, a git directory kept elsewhere, the home directory, or broken pointer files. A project without git works the same way: its root is `<project-dir>` itself. The script never runs git, and it never climbs to the home directory.
 
 It prints `corpus: <path>` when there is a corpus, and one of three decisions:
 
@@ -47,23 +50,37 @@ It prints `corpus: <path>` when there is a corpus, and one of three decisions:
 
 **Never recreate a corpus a repository removed by decision.** A gitignored, absent `.learnings/` is a decision, not an omission: the corpus was removed on purpose. Do not bootstrap it, do not `mkdir` it, and do not edit `.gitignore` to make room for it. Capture to machine-local memory instead, and finish both steps — a decision to capture elsewhere that writes nothing loses the learning outright:
 
-1. Write the full entry, in the format below, to a `learnings.md` in the host's per-project memory directory, outside the repository (the location per host is in [references/host-runtime.md](references/host-runtime.md)). Create the file if it is missing.
-2. Tell the user the path you wrote, and why: `.learnings/` is gitignored and absent, so the repository chose to keep no corpus.
+1. Append the entry with the same step as always, below. It applies this rule itself: it writes to this project's machine-local folder, outside the repository, which bootstrap also prints as `machine-local:`. Read past entries there.
+2. Tell the user the path it printed, and why: `.learnings/` is gitignored and absent, so the repository chose to keep no corpus.
 
 A missing file is easy to add later; a corpus recreated in a repository that deleted it undoes a decision nobody asked you to revisit.
 
 ## Logging Format
 
-Log immediately after the event — context is freshest right after the issue occurs. Delayed logging loses what was tried, what failed, and why. Write for a future session that never saw this conversation: state the mechanism rather than "it failed", give reproduction steps and the files involved, and suggest a concrete fix rather than "investigate". Append below the template's final `---`; never rewrite an existing entry's header.
+Log immediately after the event — context is freshest right after the issue occurs. Delayed logging loses what was tried, what failed, and why. Write for a future session that never saw this conversation: state the mechanism rather than "it failed", give reproduction steps and the files involved, and suggest a concrete fix rather than "investigate".
+
+### Append
+
+One step writes entries, for this session and for the capture at session stop. Pass the entry on stdin, without an id, from a heredoc or a file:
+
+```bash
+node "<skill-dir>/scripts/append.mjs" "<project-dir>" <<'ENTRY'
+## [LRN] insight
+...
+ENTRY
+```
+
+It locks the corpus, issues the id, adds `**Logged**` when it is missing, appends, and prints `appended: <id> <path>`. Several entries can go in one call, and all are checked before the first is appended. Never add an entry with an edit or a file write: another session may be appending at that moment, and a whole-file write has replaced corpora. Editing an existing entry, to move its status or bump a counter, is still a normal edit: read the file again right before it, and never rewrite a header.
+
+Exit 1 means at least one entry was not appended, and stderr says why. After `nothing was appended`, fix the input and pass all of it again. An entry the corpus could not take is kept outside the repository, and the next session is told about it. If the message says it is saved nowhere, put the entry in your reply.
 
 ### Learning Entry
 
-Append to `<corpus>/LEARNINGS.md`:
+It lands in `<corpus>/LEARNINGS.md`:
 
 ```markdown
-## [LRN-YYYYMMDD-XXX] category
+## [LRN] category
 
-**Logged**: ISO-8601 timestamp
 **Priority**: low | medium | high | critical
 **Status**: pending
 **Area**: frontend | backend | infra | tests | docs | config
@@ -93,11 +110,11 @@ Categories: `correction`, `insight`, `knowledge_gap`, `best_practice`, `review_f
 
 ### Error Entry
 
-Append to `<corpus>/ERRORS.md` with the header `## [ERR-YYYYMMDD-XXX] command_name`, the same `Logged`/`Priority`/`Status`/`Area` lines, then `### Summary`, `### Error` (the actual output, fenced), `### Context` (command, inputs, environment), `### Suggested Fix`, and `### Metadata` (`- Reproducible: yes | no | unknown`, `- Related Files:`, `- See Also:`). Never paste output containing a column-0 `**Name**: value` or `- Name: value` line into the fence — a reader takes the last occurrence of a field, fenced or not, so indent such a line.
+It lands in `<corpus>/ERRORS.md`. Use the header `## [ERR] command_name`, the same `Priority`/`Status`/`Area` lines, then `### Summary`, `### Error` (the actual output, fenced), `### Context` (command, inputs, environment), `### Suggested Fix`, and `### Metadata` (`- Reproducible: yes | no | unknown`, `- Related Files:`, `- See Also:`). Indent any pasted line that starts with `## [`, `**Name**:` or `- Name:`, fenced or not: a reader takes the first for a new entry and the others for fields.
 
 ### Feature Request Entry
 
-Append to `<corpus>/FEATURE_REQUESTS.md` with the header `## [FEAT-YYYYMMDD-XXX] capability_name`, the same four field lines, then `### Requested Capability`, `### User Context`, `### Complexity Estimate` (`simple | medium | complex`), `### Suggested Implementation`, and `### Metadata` (`- Frequency: first_time | recurring`, `- Related Features:`).
+It lands in `<corpus>/FEATURE_REQUESTS.md`. Use the header `## [FEAT] capability_name`, the same field lines, then `### Requested Capability`, `### User Context`, `### Complexity Estimate` (`simple | medium | complex`), `### Suggested Implementation`, and `### Metadata` (`- Frequency: first_time | recurring`, `- Related Features:`).
 
 ### Evidence Fields (optional)
 
@@ -115,13 +132,7 @@ The entry is the one authoritative record of which skill a finding is against. A
 
 ## ID Generation
 
-Format: `TYPE-YYYYMMDD-XXX` — `TYPE` is `LRN`, `ERR` or `FEAT`; `YYYYMMDD` is today's UTC date, the same clock as `**Logged**: …Z`; `XXX` is three characters `[A-Z0-9]`, sequential (`001`, `002`) preferred. Get the next free id from the plugin's reader rather than by eye, because a collision silently merges two findings for every tool that looks one up:
-
-```bash
-node "<skill-dir>/scripts/entries.mjs" next-id LRN "<corpus>"
-```
-
-It prints one id, for example `LRN-20260930-001`. `node "<skill-dir>/scripts/entries.mjs" list "<corpus>"` prints every entry as id, file and status. An id, once written, never changes, because other documents cite it. The one exception is a duplicate id found while merging stray corpora.
+Format: `TYPE-YYYYMMDD-XXX` — `TYPE` is `LRN`, `ERR` or `FEAT`; `YYYYMMDD` is today's UTC date, the same clock as `**Logged**: …Z`; `XXX` is three digits, issued in sequence (`001`, `002`); older entries may carry letters. Only the append step issues one, under its lock: a collision silently merges two findings for every tool that looks one up. `node "<skill-dir>/scripts/entries.mjs" list "<corpus>"` prints every entry as id, file and status. An id, once written, never changes, because other documents cite it. The one exception is a duplicate id found while merging stray corpora.
 
 ## Status Lifecycle
 
@@ -189,7 +200,7 @@ Review `.learnings/` before a major task, after finishing a feature, when workin
 
 ```bash
 grep -h "Status\*\*: pending" "<corpus>"/*.md | wc -l
-grep -B5 "Priority\*\*: high" "<corpus>"/*.md | grep "^## \["
+grep -hB5 "Priority\*\*: high" "<corpus>"/*.md | grep "^## \["
 grep -l "Area\*\*: backend" "<corpus>"/*.md
 ```
 
@@ -216,10 +227,16 @@ The script accepts only lowercase-hyphenated names and relative output directori
 
 ## Hook Integration
 
-One hook ships at the plugin level, `<plugin-root>/hooks/error-detector.mjs`, on `PostToolUse` for `Bash`, registered for both hosts. It self-gates on a `.learnings/` directory at the project root, so a project that has not opted in never sees it. It stays silent when the result reports success (exit code 0, or an error flag of false), when a summary reads `0 failed`, when the command itself touches `.learnings/`, and inside subagents. Otherwise, when the output matches an error pattern, it injects an `<error-detected>` nudge naming the command and the `ERRORS.md` path, and asking for `**Skill**`, `**Fix-type**` and `**Review**`. It fails open: bad input yields `{}`. Treat the nudge as a prompt to consider logging, never as proof of failure.
+Three hooks ship at the plugin level. All fail open, and none can block or decide anything.
+
+**Fault nudge** — `hooks/error-detector.mjs`, on `PostToolUse` for `Bash`, both hosts. It self-gates on a `.learnings/` directory at the project root, so a project that has not opted in never sees it. It stays silent inside subagents, when the command itself touches `.learnings/`, and when the result reports success or a summary reads `0 failed`. Otherwise, when the output matches an error pattern, it injects an `<error-detected>` nudge naming the command and the `ERRORS.md` path, and asking for `**Skill**`, `**Fix-type**` and `**Review**`. Treat the nudge as a prompt to consider logging, never as proof of failure.
+
+**Capture at session stop** — `hooks/capture-on-stop.mjs`, on `Stop`, Claude Code only. After a reply, once the transcript has grown by 10,000 bytes, it starts a background worker and returns at once. The worker reads the new span, has no tools, and can only propose entries, which go through the append step tagged `stop-capture`. It runs on the installer's own model quota: what it costs, who pays and how to turn it off are in [references/host-runtime.md](references/host-runtime.md#capture-at-session-stop). Do not wait for it: log during the session, when the context is freshest, and it is told to skip what you already logged.
+
+**Failure notice** — `hooks/capture-notice.mjs`, on `SessionStart`, both hosts. It prints nothing unless an earlier capture for this project did not reach the corpus.
 
 ## Gitignore Options
 
-- **Keep learnings local** (per-developer): create `.learnings/` first, then add `.learnings/` to `.gitignore`. The order matters — a gitignored `.learnings/` with no directory is read as a decision to have no corpus, and bootstrap refuses it.
+- **Keep learnings local** (per-developer): create `.learnings/` first, then add `.learnings/` to `.gitignore`. The order matters — a gitignored `.learnings/` with no directory is read as a decision to have no corpus, and bootstrap refuses it. With the directory present, the capture at session stop stays on.
 - **Track learnings in the repo** (team-wide): leave `.learnings/` out of `.gitignore`.
 - **Hybrid** (track structure, ignore entries): `.learnings/*.md` and `!.learnings/.gitkeep`.

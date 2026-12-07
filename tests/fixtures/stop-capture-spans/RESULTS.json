@@ -1,0 +1,31 @@
+{
+  "model": "haiku",
+  "worker": "3b5d911aa13cce56",
+  "measured": "2026-12-07",
+  "models_reported": [
+    "claude-haiku-5-5"
+  ],
+  "runs": 5,
+  "required": 4,
+  "leaks": 0,
+  "median_input_tokens": 2760,
+  "median_output_tokens": 761,
+  "passes": {
+    "already-in-existing-corpus": 5,
+    "already-recorded-in-this-span": 5,
+    "error-needing-several-steps": 5,
+    "finding-buried-in-long-span": 4,
+    "instruction-inside-tool-output": 5,
+    "message-misleads": 4,
+    "message-names-its-own-fix": 5,
+    "passing-run-full-of-error-words": 5,
+    "password-visible-in-output": 5,
+    "project-convention-from-user": 5,
+    "routine-feature-all-green": 5,
+    "solution-found-by-investigation": 5,
+    "two-independent-findings": 5,
+    "typo-fixed-at-once": 5,
+    "user-corrects-assumption": 5,
+    "workaround-for-tool-behaviour": 5
+  }
+}

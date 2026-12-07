@@ -6,7 +6,7 @@ Read its FR-HOST-1 section for native Codex routing. Plugin runtime instructions
 public installations do not require the maintainer's global configuration.
 
 **No requirement corpus:** this repo carries no requirement/ADR documents; `docs/okf.yaml` only names
-the hub sibling. Read `CLAUDE.md` for structure and the per-skill `SKILL.md` for behavior.
+the hub sibling, and `docs/BOUNDARIES.md` gives modules their roles. Read `CLAUDE.md` for structure and the per-skill `SKILL.md` for behavior.
 
 <!-- Auto-maintained by Claude Code -->
 

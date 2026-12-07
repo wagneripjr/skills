@@ -1,8 +1,8 @@
 # Errors
 
-Command failures, exceptions, and unexpected behaviors captured during development. Append each
-entry below the final rule of this preamble; an entry starts at its
-`## [ERR-YYYYMMDD-XXX] command_name` header and runs to the next one.
+Command failures, exceptions, and unexpected behaviors captured during development. Entries
+follow the final rule of this preamble, added by the learning-capture skill's append step; an entry
+starts at its `## [ERR-YYYYMMDD-XXX] command_name` header and runs to the next one.
 
 **Areas**: frontend | backend | infra | tests | docs | config
 **Statuses**: pending | in_progress | resolved | wont_fix | promoted

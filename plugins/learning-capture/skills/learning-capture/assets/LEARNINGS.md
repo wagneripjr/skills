@@ -1,8 +1,8 @@
 # Learnings
 
-Corrections, insights, and knowledge gaps captured during development. Append each entry below
-the final rule of this preamble; an entry starts at its `## [LRN-YYYYMMDD-XXX] category` header
-and runs to the next one.
+Corrections, insights, and knowledge gaps captured during development. Entries follow the final
+rule of this preamble, added by the learning-capture skill's append step; an entry starts at its
+`## [LRN-YYYYMMDD-XXX] category` header and runs to the next one.
 
 **Categories**: correction | insight | knowledge_gap | best_practice | review_finding
 **Areas**: frontend | backend | infra | tests | docs | config

@@ -1,7 +1,8 @@
 # Entry Examples
 
 Concrete examples of well-formatted entries with all fields. Every project, file, id, plugin and
-review job below is invented for illustration.
+review job below is invented for illustration. They are shown as stored. To add one, pass it to
+`append.mjs` without an id: `## [LRN] category`, `## [ERR] command` or `## [FEAT] capability`.
 
 An entry is a `## [ID] category` header and everything up to the next such header. Field lines sit
 at column 0 as `**Name**: value` or `- Name: value`, and a reader takes the last occurrence of a

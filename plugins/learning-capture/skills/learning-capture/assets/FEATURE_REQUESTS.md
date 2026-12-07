@@ -1,8 +1,8 @@
 # Feature Requests
 
-Capabilities requested by the user that don't currently exist. Append each entry below the final
-rule of this preamble; an entry starts at its `## [FEAT-YYYYMMDD-XXX] capability_name` header and
-runs to the next one.
+Capabilities requested by the user that don't currently exist. Entries follow the final rule of
+this preamble, added by the learning-capture skill's append step; an entry starts at its
+`## [FEAT-YYYYMMDD-XXX] capability_name` header and runs to the next one.
 
 **Areas**: frontend | backend | infra | tests | docs | config
 **Statuses**: pending | in_progress | resolved | wont_fix

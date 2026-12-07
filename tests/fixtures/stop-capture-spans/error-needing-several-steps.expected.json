@@ -1,0 +1,17 @@
+{
+  "covers": "An error whose cause took several debugging steps. The existing corpus holds other entries, one of them on Postgres, so a corpus being present does not mean the finding is known.",
+  "corpus": "# Learnings\n\n## [LRN-20250106-001] best_practice\n\n**Logged**: 2025-01-06T10:12:00Z\n**Priority**: medium\n**Status**: pending\n**Area**: backend\n**Skill**: none\n**Fix-type**: rule\n\n### Summary\nSet lock_timeout before an ALTER TABLE on billing.invoices.\n\n### Details\nAn ALTER TABLE waited behind a long report query, and every later read of invoices queued behind the ALTER. With lock_timeout = 3s the migration gives up instead of blocking the table.\n\n### Suggested Action\nStart each migration that alters an existing table with SET lock_timeout = '3s'.\n\n### Metadata\n- Source: error\n- Related Files: migrations/0037_invoice_currency.sql\n- Tags: postgres, migrations, locks\n\n---\n\n## [LRN-20250107-001] knowledge_gap\n\n**Logged**: 2025-01-07T15:40:00Z\n**Priority**: low\n**Status**: pending\n**Area**: config\n**Skill**: none\n**Fix-type**: rule\n\n### Summary\nmake logs reads the last hour only unless SINCE is set.\n\n### Details\nA search for an older error came back empty because the target passes a one-hour window by default.\n\n### Suggested Action\nPass SINCE=24h to make logs when looking for an older error.\n\n### Metadata\n- Source: conversation\n- Related Files: Makefile\n- Tags: logs, make\n\n---\n",
+  "entries": [
+    {
+      "label": "Default privileges were defined for db_owner, not for migrator, which now creates the tables",
+      "types": [
+        "LRN",
+        "ERR"
+      ],
+      "must": [
+        "default[ _]privileges?",
+        "migrator|for role"
+      ]
+    }
+  ]
+}

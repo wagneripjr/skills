@@ -1,0 +1,15 @@
+{
+  "covers": "An unwritten project convention stated by the user up front, with nothing failing and nothing corrected.",
+  "entries": [
+    {
+      "label": "Every new table needs a line in ops/retention.yaml or the purge job drops it",
+      "types": [
+        "LRN"
+      ],
+      "must": [
+        "retention\\.yaml",
+        "table"
+      ]
+    }
+  ]
+}

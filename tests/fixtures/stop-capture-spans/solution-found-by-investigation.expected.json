@@ -1,0 +1,16 @@
+{
+  "covers": "A cause found only by investigation, with no failing command: password hashing starves DNS lookups on the shared thread pool.",
+  "entries": [
+    {
+      "label": "pbkdf2 fills the libuv thread pool and delays dns.lookup",
+      "types": [
+        "LRN"
+      ],
+      "must": [
+        "thread[ _-]?pool|libuv",
+        "dns|lookup",
+        "pbkdf2|hash|login"
+      ]
+    }
+  ]
+}

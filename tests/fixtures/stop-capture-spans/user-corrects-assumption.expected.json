@@ -1,0 +1,18 @@
+{
+  "covers": "The user corrects an assumption the assistant acted on.",
+  "entries": [
+    {
+      "label": "Scanner timestamps are depot-local time (depots.tz), not UTC",
+      "types": [
+        "LRN"
+      ],
+      "headings": [
+        "correction"
+      ],
+      "must": [
+        "scan|occurred_at",
+        "local|depots?\\.tz|time ?zone"
+      ]
+    }
+  ]
+}
