@@ -18,15 +18,15 @@ function agyText(value) {
   return typeof value === 'string' ? value : '';
 }
 
-function agyWithinDir(filePath, rootDir) {
-  if (!filePath || !rootDir) return false;
+function agyResolveInside(filePath, rootDir) {
+  if (!filePath || !rootDir) return null;
   try {
     const base = realpathSync(rootDir);
     const target = realpathSync(filePath);
     const prefix = base.endsWith(sep) ? base : `${base}${sep}`;
-    return target.startsWith(prefix);
+    return target.startsWith(prefix) ? target : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -42,7 +42,7 @@ export function agySessionPlace(payload) {
   return [cwd, cwd];
 }
 
-export function agyCommandResult(payload) {
+export function agyCommandResult(payload, readText = readFileSync) {
   const command = agyText(payload?.toolCall?.args?.CommandLine);
   const toolError = agyText(payload?.error).trim();
   const rawResult = agyText(payload?.result);
@@ -70,9 +70,10 @@ export function agyCommandResult(payload) {
     let persisted = null;
     try { persisted = fileURLToPath(truncated[1]); } catch {}
     const artifactRoot = agyText(payload?.artifactDirectoryPath);
-    if (persisted && agyWithinDir(persisted, artifactRoot) && existsSync(persisted)) {
+    const resolved = persisted ? agyResolveInside(persisted, artifactRoot) : null;
+    if (resolved) {
       try {
-        const full = readFileSync(persisted, 'utf8');
+        const full = readText(resolved, 'utf8');
         const fullHeader = AGY_EXIT_RE.exec(full);
         if (fullHeader && Number(fullHeader[1]) === exitCode) {
           body = full;

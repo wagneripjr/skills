@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Harness, runNode } from './lib/harness.mjs';
 import { registeredAgyCommand } from './lib/agy-hooks.mjs';
+import { agyCommandResult } from '../plugins/learning-capture/skills/learning-capture/scripts/adapters/agy-hook.mjs';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const PLUGIN = join(ROOT, 'plugins/learning-capture');
@@ -186,6 +187,33 @@ h.section('Truncated output enforces realpath boundary inside artifactDirectoryP
     });
     const preLink = fire('PreInvocation', { hookEventName: 'PreInvocation', conversationId: idLink, cwd: optedIn });
     h.equal('refuses to read symlink inside artifactDirectoryPath pointing outside', JSON.stringify(preLink), '{}');
+
+    const insideAlias = join(artifacts, 'inside-alias.txt');
+    symlinkSync(insideFile, insideAlias);
+    const readPaths = [];
+    const aliasPayload = {
+      hookEventName: 'PostToolUse',
+      conversationId: `${conv}-trunc-alias`,
+      rootConversationId: `${conv}-trunc-alias`,
+      cwd: optedIn,
+      artifactDirectoryPath: artifacts,
+      error: '',
+      toolCall: { id: 'c', name: 'run_command', args: { CommandLine: 'npm test' } },
+      result: `The tool's output was truncated due to being too long. You can find the full output in a file at file://${insideAlias}.\n\nHere is a preview with the middle of the output truncated:\nCommand exited with code 1.\n\nCommand output:\nok start\n`,
+    };
+    const parsedAlias = agyCommandResult(aliasPayload, (targetPath, encoding) => {
+      readPaths.push(targetPath);
+      return readFileSync(targetPath, encoding);
+    });
+    h.equal('in-bounds symlink alias reads full persisted output', parsedAlias.succeeded, false);
+    h.check('in-bounds symlink alias recovers middle error output', parsedAlias.output.includes('hidden in middle'));
+    h.equal('in-bounds symlink alias reads the resolved real path once', readPaths.length, 1);
+    h.equal('reads resolved realpath rather than original symlink path', readPaths[0], realpathSync(insideFile));
+    h.check('resolved path differs from lexical symlink path (proves defect would fail)', readPaths[0] !== insideAlias);
+    fire('PostToolUse', aliasPayload);
+    const preAlias = fire('PreInvocation', { hookEventName: 'PreInvocation', conversationId: `${conv}-trunc-alias`, cwd: optedIn });
+    h.check('registered hook nudges via in-bounds symlink alias',
+      String(preAlias.injectSteps?.[0]?.systemMessage?.systemMessage || '').includes('<error-detected>'));
   }
 }
 
