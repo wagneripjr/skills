@@ -1,8 +1,5 @@
 #!/usr/bin/env node
-import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import {
   agyEditsOf,
@@ -15,70 +12,20 @@ import {
   sessionCwdOf,
 } from './lib/agy-tools.mjs';
 import { VERSION } from './lib/doc-this-checks.mjs';
-import { evaluate as dispatch } from './doc-this-dispatch-gate.mjs';
-import { evaluate as phase } from './doc-this-phase-gate.mjs';
-import { evaluate as checkpoint } from './doc-this-checkpoint-gate.mjs';
-import { evaluate as coverage } from './doc-this-coverage-gate.mjs';
-import { evaluate as artifacts } from './doc-this-artifact-completeness-gate.mjs';
+import {
+  DISPATCH_CHECKS,
+  identityChangeError,
+  runDispatchChecks,
+  workerMarker,
+  workerRegistry,
+} from './lib/worker-dispatch.mjs';
 import { evaluate as describe } from './doc-this-describe-only-gate.mjs';
 import { evaluate as promote } from './doc-this-promote-warning.mjs';
 
-const WORKERS = new Set([
-  'scout', 'code-analyst', 'archaeologist', 'detective', 'architect',
-  'writer', 'reviewer', 'tracer', 'visor', 'data-master', 'design-system',
-].map((name) => `doc-this-${name}`));
-
-const DISPATCH_CHECKS = [dispatch, phase, checkpoint, coverage, artifacts];
 const ADVISORY_NS = 'agy-doc-this';
-
-function normalizeReservedName(value) {
-  return String(value ?? '').trim().toLowerCase().replace(/[\s_]+/g, '-').split('/').at(-1) ?? '';
-}
-
-function workerMarker(text, role = '', typeName = '') {
-  const line = (typeof text === 'string' ? text : '').split(/\r?\n/, 1)[0];
-  const match = /^DOC_THIS_WORKER=(doc-this-[a-z-]+)$/.exec(line);
-  if (match && WORKERS.has(match[1])) return { worker: match[1] };
-  if (/^[\t ]*DOC_THIS_WORKER=/.test(line)) {
-    return { error: 'Put DOC_THIS_WORKER=<worker skill name> on the first line with a supported doc-this worker name.' };
-  }
-  for (const candidate of [role, typeName]) {
-    const normalized = normalizeReservedName(candidate);
-    if (WORKERS.has(normalized)) {
-      return { error: `Dispatch ${normalized} with DOC_THIS_WORKER=${normalized} as the first prompt line.` };
-    }
-  }
-  return {};
-}
-
-function registryPath(sessionId, target) {
-  if (!sessionId || typeof target !== 'string' || !target) return null;
-  const hash = createHash('sha256').update(`${sessionId}\0${target}`).digest('hex');
-  return join(tmpdir(), 'agy-doc-this-agents', `${hash}.json`);
-}
-
-function registered(sessionId, target) {
-  const path = registryPath(sessionId, target);
-  if (!path) return null;
-  try {
-    const value = JSON.parse(readFileSync(path, 'utf8'));
-    return WORKERS.has(value.worker) && typeof value.cwd === 'string' ? value : null;
-  } catch {
-    return null;
-  }
-}
-
-function remember(sessionId, ids, worker, cwd) {
-  if (!sessionId || !Array.isArray(ids) || ids.length === 0) return;
-  for (const id of ids) {
-    const path = registryPath(sessionId, id);
-    if (!path) continue;
-    mkdirSync(join(tmpdir(), 'agy-doc-this-agents'), { recursive: true, mode: 0o700 });
-    const temporary = `${path}.${process.pid}.tmp`;
-    writeFileSync(temporary, JSON.stringify({ worker, cwd }), { mode: 0o600 });
-    renameSync(temporary, path);
-  }
-}
+const DEFAULT_CHECK_TIMEOUT_MS = 2000;
+const DEFAULT_TOTAL_TIMEOUT_MS = 7000;
+const registry = workerRegistry('agy-doc-this-agents');
 
 function agyDeny(reason) {
   return { decision: 'deny', reason: String(reason ?? '') };
@@ -92,7 +39,47 @@ function collectContext(decision) {
   return decision?.output?.hookSpecificOutput?.additionalContext || '';
 }
 
-export async function evaluate(input, eventArg = '') {
+function runWithBudget(fn, ms) {
+  if (!(ms > 0)) return Promise.resolve({ timedOut: true, value: null });
+  return new Promise((resolve) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      resolve({ timedOut: true, value: null });
+    }, ms);
+    timer.unref();
+    Promise.resolve()
+      .then(fn)
+      .then(
+        (value) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve({ timedOut: false, value });
+        },
+        () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve({ timedOut: false, value: null });
+        },
+      );
+  });
+}
+
+function projectEditForDescribe(edit) {
+  if (edit.operation !== 'append') return { ok: true, toolInput: edit };
+  if (!existsSync(edit.file_path)) return { ok: true, toolInput: edit };
+  try {
+    const existing = readFileSync(edit.file_path, 'utf8');
+    return { ok: true, toolInput: { ...edit, content: existing + edit.content } };
+  } catch {
+    return { ok: false, toolInput: edit };
+  }
+}
+
+export async function evaluate(input, eventArg = '', options = {}) {
   const safe = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
   const event = eventArg || (typeof safe.hookEventName === 'string' ? safe.hookEventName : '');
   const sessionId = typeof safe.conversationId === 'string' ? safe.conversationId : '';
@@ -107,34 +94,49 @@ export async function evaluate(input, eventArg = '') {
   if (event === 'PostToolUse') {
     if (tool !== 'invoke_subagent') return {};
     if (typeof safe.error === 'string' && safe.error.trim() !== '') return {};
+    if (!cwd) return {};
     const ids = agySpawnedIdsOf(safe.result);
     if (ids.length === 0) return {};
     const calls = agySubagentCallsOf(safe);
     for (let i = 0; i < calls.length; i += 1) {
-      const tag = workerMarker(calls[i].prompt, calls[i].role, calls[i].typeName);
+      const tag = workerMarker(calls[i].prompt, calls[i].role || calls[i].typeName);
       if (!tag.worker) continue;
       const targetIds = calls.length === 1 ? ids : ids[i] ? [ids[i]] : [];
-      remember(sessionId, targetIds, tag.worker, cwd);
+      registry.write(sessionId, targetIds, tag.worker, cwd);
     }
     return {};
   }
 
   if (event !== 'PreToolUse') return {};
 
+  const checkTimeoutMs = Number(options.checkTimeoutMs) > 0 ? Number(options.checkTimeoutMs) : DEFAULT_CHECK_TIMEOUT_MS;
+  const totalTimeoutMs = Number(options.totalTimeoutMs) > 0 ? Number(options.totalTimeoutMs) : DEFAULT_TOTAL_TIMEOUT_MS;
+  const dispatchChecks = Array.isArray(options.dispatchChecks) ? options.dispatchChecks : DISPATCH_CHECKS;
+  const describeCheck = typeof options.describeCheck === 'function' ? options.describeCheck : describe;
+  const promoteCheck = typeof options.promoteCheck === 'function' ? options.promoteCheck : promote;
+  const deadline = Date.now() + totalTimeoutMs;
+  const runBounded = (check, ctx) => {
+    const remaining = deadline - Date.now();
+    return runWithBudget(() => check(ctx), Math.min(checkTimeoutMs, remaining));
+  };
+
   const baseCtx = { sessionId, cwd, host: 'agy', toolInput: {} };
 
   if (tool === 'invoke_subagent') {
+    if (!cwd) return agyAllow();
     const advisories = [];
     for (const call of agySubagentCallsOf(safe)) {
-      const tag = workerMarker(call.prompt, call.role, call.typeName);
+      const tag = workerMarker(call.prompt, call.role || call.typeName);
       if (tag.error) return agyDeny(`doc-this Antigravity dispatch: ${tag.error}`);
       if (!tag.worker) continue;
       const workerCtx = { ...baseCtx, toolInput: { skill: `doc-this:${tag.worker}` } };
-      for (const check of DISPATCH_CHECKS) {
-        const decision = await check(workerCtx);
-        if (decision.code === 2) {
-          return agyDeny(decision.output?.hookSpecificOutput?.permissionDecisionReason || 'doc-this gate denied worker dispatch');
-        }
+      const outcome = await runDispatchChecks(workerCtx, { checks: dispatchChecks, runCheck: runBounded });
+      if (outcome.timedOut || outcome.failed) return agyAllow();
+      const blocked = outcome.decisions.find((decision) => decision.code === 2);
+      if (blocked) {
+        return agyDeny(blocked.output?.hookSpecificOutput?.permissionDecisionReason || 'doc-this gate denied worker dispatch');
+      }
+      for (const decision of outcome.decisions) {
         const ctx = collectContext(decision);
         if (ctx) advisories.push(ctx);
       }
@@ -147,25 +149,23 @@ export async function evaluate(input, eventArg = '') {
     const [call] = agySubagentCallsOf(safe);
     if (!call) return agyAllow();
     const tag = workerMarker(call.message);
-    const previous = registered(sessionId, call.recipient);
+    const previous = registry.read(sessionId, call.recipient);
     if (tag.error) return agyDeny(`doc-this Antigravity dispatch: ${tag.error}`);
     if (previous && tag.worker && previous.worker !== tag.worker) {
-      return agyDeny(
-        `doc-this Antigravity dispatch: this subagent was started as ${previous.worker}; its worker identity cannot change on continuation.`,
-      );
+      return agyDeny(`doc-this Antigravity dispatch: ${identityChangeError(previous.worker)}`);
     }
     const worker = previous?.worker || tag.worker;
     if (!worker) return agyAllow();
-    const workerCtx = { ...baseCtx, cwd: previous?.cwd || cwd, toolInput: { skill: `doc-this:${worker}` } };
-    const advisories = [];
-    for (const check of DISPATCH_CHECKS) {
-      const decision = await check(workerCtx);
-      if (decision.code === 2) {
-        return agyDeny(decision.output?.hookSpecificOutput?.permissionDecisionReason || 'doc-this gate denied worker continuation');
-      }
-      const ctx = collectContext(decision);
-      if (ctx) advisories.push(ctx);
+    const effectiveCwd = previous?.cwd || cwd;
+    if (!effectiveCwd) return agyAllow();
+    const workerCtx = { ...baseCtx, cwd: effectiveCwd, toolInput: { skill: `doc-this:${worker}` } };
+    const outcome = await runDispatchChecks(workerCtx, { checks: dispatchChecks, runCheck: runBounded });
+    if (outcome.timedOut || outcome.failed) return agyAllow();
+    const blocked = outcome.decisions.find((decision) => decision.code === 2);
+    if (blocked) {
+      return agyDeny(blocked.output?.hookSpecificOutput?.permissionDecisionReason || 'doc-this gate denied worker continuation');
     }
+    const advisories = outcome.decisions.map(collectContext).filter(Boolean);
     enqueueAgyAdvisories(ADVISORY_NS, sessionId, advisories);
     return agyAllow();
   }
@@ -176,14 +176,19 @@ export async function evaluate(input, eventArg = '') {
     const advisories = [];
     const promoted = new Set();
     for (const edit of edits) {
-      const editCtx = { ...baseCtx, toolInput: edit };
-      const decision = await describe(editCtx);
-      if (decision.code === 2) {
-        return agyDeny(decision.output?.hookSpecificOutput?.permissionDecisionReason || 'describe-only pact violation');
+      const projected = projectEditForDescribe(edit);
+      if (projected.ok) {
+        const describeOutcome = await runBounded(describeCheck, { ...baseCtx, toolInput: projected.toolInput });
+        if (describeOutcome.timedOut || !describeOutcome.value) return agyAllow();
+        if (describeOutcome.value.code === 2) {
+          return agyDeny(describeOutcome.value.output?.hookSpecificOutput?.permissionDecisionReason || 'describe-only pact violation');
+        }
       }
       if (!promoted.has(edit.file_path)) {
         promoted.add(edit.file_path);
-        const advisory = collectContext(await promote(editCtx));
+        const promoteOutcome = await runBounded(promoteCheck, { ...baseCtx, toolInput: edit });
+        if (promoteOutcome.timedOut) return agyAllow();
+        const advisory = collectContext(promoteOutcome.value);
         if (advisory) advisories.push(advisory);
       }
     }
@@ -202,9 +207,9 @@ if (process.argv[1] && existsSync(process.argv[1]) && import.meta.url === pathTo
   const eventArg = process.argv[2] ?? '';
   let output = eventArg === 'PreToolUse' ? agyAllow() : {};
   try {
-    const parsed = await readStdinJson();
-    if (parsed.ok) {
-      output = await evaluate(parsed.value, eventArg);
+    const stdinResult = await runWithBudget(() => readStdinJson(), DEFAULT_CHECK_TIMEOUT_MS);
+    if (!stdinResult.timedOut && stdinResult.value?.ok) {
+      output = await evaluate(stdinResult.value.value, eventArg);
     }
   } catch {
     output = eventArg === 'PreToolUse' ? agyAllow() : {};

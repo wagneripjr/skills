@@ -1,51 +1,16 @@
 #!/usr/bin/env node
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { createHash } from 'node:crypto';
-import { tmpdir } from 'node:os';
-import { join, relative, sep } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { relative, sep } from 'node:path';
 import { normalizeToolName, projectedContent, toolEdits } from './lib/codex-tools.mjs';
 import { allow, deny, parseInput, resolveProject, runStandalone, statePath } from './lib/doc-this-checks.mjs';
-import { evaluate as dispatch } from './doc-this-dispatch-gate.mjs';
-import { evaluate as phase } from './doc-this-phase-gate.mjs';
-import { evaluate as checkpoint } from './doc-this-checkpoint-gate.mjs';
-import { evaluate as coverage } from './doc-this-coverage-gate.mjs';
-import { evaluate as artifacts } from './doc-this-artifact-completeness-gate.mjs';
+import { identityChangeError, runDispatchChecks, workerMarker, workerRegistry } from './lib/worker-dispatch.mjs';
 import { evaluate as describe } from './doc-this-describe-only-gate.mjs';
 import { evaluate as promote } from './doc-this-promote-warning.mjs';
 import { evaluate as lspBudget } from './doc-this-lsp-budget.mjs';
 import { evaluate as lspTiming } from './doc-this-lsp-timing.mjs';
 
-const WORKERS = new Set(['scout', 'code-analyst', 'archaeologist', 'detective', 'architect', 'writer', 'reviewer', 'tracer', 'visor', 'data-master', 'design-system'].map((name) => `doc-this-${name}`));
 const CONTINUATIONS = new Set(['send_input', 'send_message', 'followup_task', 'resume_agent']);
-const DISPATCH_CHECKS = [dispatch, phase, checkpoint, coverage, artifacts];
-
-function marker(input) {
-  const message = typeof input.message === 'string' ? input.message : '';
-  const line = message.split(/\r?\n/, 1)[0];
-  const match = /^DOC_THIS_WORKER=(doc-this-[a-z-]+)$/.exec(line);
-  if (match && WORKERS.has(match[1])) return { worker: match[1] };
-  if (/^[\t ]*DOC_THIS_WORKER=/.test(line)) return { error: 'Put DOC_THIS_WORKER=<worker skill name> on the first line with a supported doc-this worker name.' };
-  const named = String(input.task_name || input.agent_type || '').replaceAll('_', '-').split('/').at(-1);
-  if (WORKERS.has(named)) return { error: `Dispatch ${named} with DOC_THIS_WORKER=${named} as the first message line.` };
-  return {};
-}
-
-function registryPath(session, target) {
-  if (!session || typeof target !== 'string' || !target) return null;
-  const hash = createHash('sha256').update(`${session}\0${target}`).digest('hex');
-  return join(tmpdir(), 'codex-doc-this-agents', `${hash}.json`);
-}
-
-function registered(session, target) {
-  const path = registryPath(session, target);
-  if (!path) return null;
-  try {
-    const value = JSON.parse(readFileSync(path, 'utf8'));
-    return WORKERS.has(value.worker) && typeof value.cwd === 'string' ? value : null;
-  } catch {
-    return null;
-  }
-}
+const registry = workerRegistry('codex-doc-this-agents');
 
 function responseObject(value) {
   if (typeof value === 'string') {
@@ -60,14 +25,7 @@ function remember(event, ctx, worker) {
   const targets = [response.agent_id, response.task_name, response.id];
   if (!targets.some((target) => typeof target === 'string' && target)) return;
   targets.push(ctx.toolInput.task_name);
-  for (const target of targets) {
-    const path = registryPath(ctx.sessionId, target);
-    if (!path) continue;
-    mkdirSync(join(tmpdir(), 'codex-doc-this-agents'), { recursive: true });
-    const temporary = `${path}.${process.pid}.tmp`;
-    writeFileSync(temporary, JSON.stringify({ worker, cwd: ctx.cwd }), { mode: 0o600 });
-    renameSync(temporary, path);
-  }
+  registry.write(ctx.sessionId, targets, worker, ctx.cwd);
 }
 
 function native(decision) {
@@ -89,11 +47,11 @@ export async function evaluate(event) {
   const before = eventName === 'PreToolUse';
   const continuation = CONTINUATIONS.has(tool);
   if (tool === 'spawn_agent' || continuation) {
-    const tag = marker(ctx.toolInput);
-    const previous = continuation ? registered(ctx.sessionId, ctx.toolInput.target || ctx.toolInput.id) : null;
+    const tag = workerMarker(ctx.toolInput.message, ctx.toolInput.task_name || ctx.toolInput.agent_type);
+    const previous = continuation ? registry.read(ctx.sessionId, ctx.toolInput.target || ctx.toolInput.id) : null;
     if (before && tag.error) return native(deny(`doc-this Codex dispatch: ${tag.error}`));
     if (before && previous && tag.worker && previous.worker !== tag.worker) {
-      return native(deny(`doc-this Codex dispatch: this agent was started as ${previous.worker}; its worker identity cannot change on continuation.`));
+      return native(deny(`doc-this Codex dispatch: ${identityChangeError(previous.worker)}`));
     }
     const worker = previous?.worker || tag.worker;
     if (!worker) return allow();
@@ -102,12 +60,7 @@ export async function evaluate(event) {
       return allow();
     }
     const workerCtx = { ...ctx, cwd: previous?.cwd || ctx.cwd, toolInput: { skill: `doc-this:${worker}` } };
-    const decisions = [];
-    for (const check of DISPATCH_CHECKS) {
-      const decision = await check(workerCtx);
-      decisions.push(decision);
-      if (decision.code === 2) break;
-    }
+    const { decisions } = await runDispatchChecks(workerCtx);
     return merge(decisions, eventName);
   }
   if (tool === 'LSP') return native(await (before ? lspBudget : lspTiming)(ctx));
