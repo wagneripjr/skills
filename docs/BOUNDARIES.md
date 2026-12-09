@@ -74,6 +74,7 @@ been touched yet, so it has no role, and nothing here may import it. The suites 
 | `adapters/claude-client.mjs` | adapter | The `claude` command |
 | `adapters/detached-node.mjs` | adapter | A background Node process |
 | `adapters/hook-payload.mjs` | adapter | What a host sends a hook, and how a hook answers |
+| `adapters/agy-envelope.mjs` | adapter | Shared Antigravity session cwd and injectSteps envelope |
 | `adapters/agy-hook.mjs` | adapter | Antigravity hook payloads, command results and queued nudges |
 | `adapters/command-line.mjs` | adapter | Arguments, standard streams and exit codes |
 | `adapters/plugin-files.mjs` | adapter | The plugin's version and the path of its append command |

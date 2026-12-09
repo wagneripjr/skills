@@ -2,9 +2,12 @@ import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WORKER_MARK } from '../ports/worker.mjs';
+import { agyInjectSteps, agySessionCwd } from './agy-envelope.mjs';
 import { readInput } from './command-line.mjs';
 import { pluginVersion } from './plugin-files.mjs';
 import { stateFolder } from './state-folder.mjs';
+
+export { agyInjectSteps };
 
 const AGY_TRUNCATION_RE = /^The tool's output was truncated due to being too long\. You can find the full output in a file at (file:\/\/[^\s]+?)\.(?:\r?\n|$)/;
 const AGY_PREVIEW_RE = /^[\s\S]*?Here is a preview with the middle of the output truncated:\r?\n/;
@@ -30,7 +33,7 @@ export function agyInsideSubagent(payload) {
 }
 
 export function agySessionPlace(payload) {
-  const cwd = agyText(payload?.cwd) || (Array.isArray(payload?.workspacePaths) ? agyText(payload.workspacePaths[0]) : '');
+  const cwd = agySessionCwd(payload);
   if (!cwd) return null;
   return [cwd, cwd];
 }
@@ -109,12 +112,6 @@ export function agyDrainNudges(conversationId) {
   } catch {}
   try { rmSync(file, { force: true }); } catch {}
   return items;
-}
-
-export function agyInjectOutput(messages) {
-  const clean = (Array.isArray(messages) ? messages : []).filter((text) => typeof text === 'string' && text.trim() !== '');
-  if (clean.length === 0) return {};
-  return { injectSteps: [{ systemMessage: { systemMessage: clean.join('\n\n') } }] };
 }
 
 export function agyRunHook(handler) {

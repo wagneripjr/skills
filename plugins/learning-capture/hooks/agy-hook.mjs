@@ -2,7 +2,7 @@
 import {
   agyCommandResult,
   agyDrainNudges,
-  agyInjectOutput,
+  agyInjectSteps,
   agyInsideSubagent,
   agyQueueNudge,
   agyRunHook,
@@ -17,7 +17,7 @@ agyRunHook((event, payload) => {
   const conversationId = typeof payload.conversationId === 'string' ? payload.conversationId : '';
 
   if (event === 'PreInvocation') {
-    return agyInjectOutput(agyDrainNudges(conversationId));
+    return agyInjectSteps(agyDrainNudges(conversationId));
   }
 
   const place = agySessionPlace(payload);
@@ -26,7 +26,7 @@ agyRunHook((event, payload) => {
   if (event === 'SessionStart') {
     const { corpora, pending } = projectPorts(place);
     const notice = failureNotice(pending, corpora.root, `node "${APPEND_SCRIPT}" --retry "${corpora.root}"`);
-    return notice ? agyInjectOutput([notice]) : {};
+    return notice ? agyInjectSteps([notice]) : {};
   }
 
   if (event === 'PostToolUse') {

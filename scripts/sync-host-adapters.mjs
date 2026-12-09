@@ -11,13 +11,24 @@ if (process.argv.includes('--version')) {
 }
 const check = process.argv.includes('--check');
 const adapters = [
-  ['scripts/lib/codex-tools.mjs', ['doc-this', 'okf-maintain'], 'hooks/lib/codex-tools.mjs'],
-  ['scripts/lib/agy-tools.mjs', ['doc-this', 'okf-maintain'], 'hooks/lib/agy-tools.mjs'],
+  ['scripts/lib/codex-tools.mjs', [
+    'plugins/doc-this/hooks/lib/codex-tools.mjs',
+    'plugins/okf-maintain/hooks/lib/codex-tools.mjs',
+  ]],
+  ['scripts/lib/agy-envelope.mjs', [
+    'plugins/doc-this/hooks/lib/agy-envelope.mjs',
+    'plugins/okf-maintain/hooks/lib/agy-envelope.mjs',
+    'plugins/learning-capture/skills/learning-capture/scripts/adapters/agy-envelope.mjs',
+  ]],
+  ['scripts/lib/agy-tools.mjs', [
+    'plugins/doc-this/hooks/lib/agy-tools.mjs',
+    'plugins/okf-maintain/hooks/lib/agy-tools.mjs',
+  ]],
 ];
-for (const [sourceRel, plugins, targetRel] of adapters) {
+for (const [sourceRel, targets] of adapters) {
   const source = readFileSync(join(root, sourceRel), 'utf8');
-  for (const plugin of plugins) {
-    const target = join(root, 'plugins', plugin, targetRel);
+  for (const targetRel of targets) {
+    const target = join(root, targetRel);
     let actual;
     try { actual = readFileSync(target, 'utf8'); } catch {}
     if (actual === source) continue;

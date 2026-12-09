@@ -2,16 +2,12 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
+import { agyInjectSteps, agySessionCwd } from './agy-envelope.mjs';
 
 export const AGY_SKILL_BODY_CAP_BYTES = 24000;
-
-export function sessionCwdOf(input) {
-  if (typeof input?.cwd === 'string' && input.cwd !== '') return input.cwd;
-  if (Array.isArray(input?.workspacePaths) && typeof input.workspacePaths[0] === 'string' && input.workspacePaths[0] !== '') {
-    return input.workspacePaths[0];
-  }
-  return '';
-}
+export { agyInjectSteps, agySessionCwd };
+export const sessionCwdOf = agySessionCwd;
+export const injectStepsOf = agyInjectSteps;
 
 export function skillBodyBytes(skillText) {
   if (typeof skillText !== 'string') return 0;
@@ -34,13 +30,6 @@ export function oversizedSkillsOf(pluginRoot, cap = AGY_SKILL_BODY_CAP_BYTES) {
     if (bytes > cap) oversized.push({ name: entry.name, bytes, cap, path: skillPath });
   }
   return oversized;
-}
-
-export function injectStepsOf(messages) {
-  const clean = (Array.isArray(messages) ? messages : [])
-    .filter((text) => typeof text === 'string' && text.trim() !== '');
-  if (clean.length === 0) return {};
-  return { injectSteps: [{ systemMessage: { systemMessage: clean.join('\n\n') } }] };
 }
 
 export function agyEditsOf(input) {
