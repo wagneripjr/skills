@@ -13,7 +13,7 @@ const h = new Harness('Antigravity learning-capture native hook contracts');
 const WORK = h.mkTemp('agy-learning-capture-');
 const STATE = join(WORK, 'state');
 const SENTINEL = 'AGY_LEARN_SECRET_SENTINEL_5512';
-const CMD_SECRET = 'CMD_LINE_SECRET_TOKEN_8821';
+const CMD_MARKER = 'cmd-sample-token-8821';
 const { CLAUDE_PROJECT_DIR: _drop, LEARNING_CAPTURE_WORKER: _w, ...BASE_ENV } = process.env;
 const env = { ...BASE_ENV, XDG_STATE_HOME: STATE, AGY_TEST_SECRET: SENTINEL };
 
@@ -59,15 +59,15 @@ h.section('PostToolUse command result parsing and PreInvocation nudge delivery w
     rootConversationId: conv,
     cwd: optedIn,
     error: '',
-    toolCall: { id: 'c1', name: 'run_command', args: { CommandLine: `curl -H "Authorization: Bearer ${CMD_SECRET}" https://example.invalid` } },
+    toolCall: { id: 'c1', name: 'run_command', args: { CommandLine: `curl -H "Authorization: Bearer ${CMD_MARKER}" https://example.invalid` } },
     result: 'Command exited with code 2.\n\nCommand output:\nnpm ERR! fail\n',
   });
   h.equal('PostToolUse emits empty object', JSON.stringify(post), '{}');
-  h.check('queued state between hooks holds no command text', !scanDirForText(STATE, CMD_SECRET));
+  h.check('queued state between hooks holds no command text', !scanDirForText(STATE, CMD_MARKER));
   const pre = fire('PreInvocation', { hookEventName: 'PreInvocation', conversationId: conv, cwd: optedIn });
   const text = pre.injectSteps?.[0]?.systemMessage?.systemMessage || '';
   h.check('PreInvocation delivers <error-detected> nudge without command text',
-    text.includes('<error-detected>') && !text.includes(CMD_SECRET), text);
+    text.includes('<error-detected>') && !text.includes(CMD_MARKER), text);
   h.check('nudge asks for attribution fields', ['**Skill**', '**Fix-type**', '**Review**'].every((f) => text.includes(f)));
   h.equal('second PreInvocation is silent after drain', JSON.stringify(fire('PreInvocation', { hookEventName: 'PreInvocation', conversationId: conv, cwd: optedIn })), '{}');
 }
