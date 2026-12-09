@@ -10,7 +10,7 @@ share nine gates and a `hooks/lib/`.
 |---|---|
 | Claude Code marketplace | `git push` + `claude plugin marketplace update` + `claude plugin update` |
 | Codex marketplace | `git push` + `codex plugin marketplace upgrade` + `codex plugin add` |
-| Antigravity (`agy` 1.5.27) | `agy plugin install ./plugins/<name>` or workspace `.agents/plugins/<name>/` (no custom marketplace registry in 1.5.27) |
+| Antigravity (`agy` 1.5.27) | `agy plugin install https://github.com/wagneripjr/skills` (all eleven, user scope; rerun to update); `./plugins/<name>` or workspace `.agents/plugins/<name>/` to try a local change |
 | Tessl registry | `.github/workflows/tessl-publish.yml`, **never the CLI** |
 
 ### FR-LAYOUT-1 · One directory per plugin, serving every channel
@@ -752,8 +752,11 @@ root `hooks.json` files (Antigravity ignores `hooks/hooks.json` for native plugi
   an HTTPS `.zip` archive feed where each plugin carries `name`, `version`, and
   `source: { type?: "archive", url: "https://...", sha256: "<64-hex>" }` (fetching each archive
   over HTTPS), rejecting both Claude's path-string sources and Codex's `local` sources; `agy`
-  1.5.27 has no CLI command to register a third-party marketplace (`unknown marketplace`). Plugins
-  install individually from a checkout (`agy plugin install ./plugins/<name>`) or at workspace
+  1.5.27 has no CLI command to register a third-party marketplace (`unknown marketplace`), and refuses
+  the owner/repository shorthand (`install target must be a directory`). The way to install is the
+  full repository URL, `agy plugin install https://github.com/wagneripjr/skills`, which installs every
+  plugin under `plugins/` at user scope; never pipe it through `head`, which stops it early. To try
+  a local change, install from a checkout (`agy plugin install ./plugins/<name>`) or at workspace
   scope under `<workspace>/.agents/plugins/<name>/`.
 
 Run `node scripts/verify-native-hosts.mjs` separately for **Claude Code and Codex** CLI

@@ -67,14 +67,25 @@ Every plugin ships `.antigravity-plugin/plugin.json` and, for the three plugins 
 (`doc-this`, `learning-capture`, `okf-maintain`), a root `hooks.json` so Antigravity loads them
 natively without converting the Claude Code manifest.
 
-Install a plugin at user scope from a local checkout, or copy selected plugins into a workspace's
+Install from the GitHub repository. `agy` clones it and installs every plugin under `plugins/`
+at user scope in one run; run it again to update:
+
+```bash
+agy plugin install https://github.com/wagneripjr/skills
+agy plugin list
+```
+
+`agy` refuses the catalog name (`agy plugin install postmortem@wagner-skills-marketplace` fails with
+`unknown marketplace`) and the owner/repository shorthand (`agy plugin install wagneripjr/skills` fails
+with `install target must be a directory`); only the full URL works. Do not pipe the install
+through `head`: closing the pipe stops it after the first plugins.
+
+To try a local change, install from the checkout instead, or copy selected plugins into a workspace's
 `.agents/plugins/<name>/` directory:
 
 ```bash
 # User scope from a local checkout (one plugin at a time)
 agy plugin install ./plugins/postmortem
-agy plugin install ./plugins/okf-maintain
-agy plugin install ./plugins/doc-this
 
 # Or validate each plugin locally
 agy plugin validate ./plugins/okf-maintain
@@ -84,9 +95,8 @@ What `agy` 1.5.27 accepts as a catalog: `agy plugin validate <marketplace.json>`
 HTTPS archive feed where each plugin entry carries `name`, `version`, and
 `source: { type?: "archive", url: "https://...", sha256: "<64-hex>" }` (fetching each `.zip` over
 HTTPS to verify it), rejecting both Claude's path-string sources and Codex's `local` sources.
-`agy` 1.5.27 also has no CLI command to register a third-party marketplace (`agy plugin install
-<name>@wagner-skills-marketplace` fails with `unknown marketplace`). For workspace-scoped
-installation, place the plugin folder in `<workspace>/.agents/plugins/<name>/` (or reference a
+`agy` 1.5.27 also has no CLI command to register a third-party marketplace, which is why the
+repository URL above is the install form. For workspace-scoped installation, place the plugin folder in `<workspace>/.agents/plugins/<name>/` (or reference a
 directory inside the workspace from `<workspace>/.agents/plugins.json`; paths outside the workspace
 are not loaded).
 
@@ -133,6 +143,9 @@ claude plugin update doc-this@wagner-skills-marketplace
 
 codex plugin marketplace upgrade wagner-skills-marketplace
 codex plugin add doc-this@wagner-skills-marketplace
+
+# Antigravity: rerun the install; it replaces the installed plugins
+agy plugin install https://github.com/wagneripjr/skills
 ```
 
 Repeat the last command for each installed plugin, then restart that host. Codex uses `add` again
