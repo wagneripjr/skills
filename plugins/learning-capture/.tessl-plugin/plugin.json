@@ -1,6 +1,6 @@
 {
   "name": "wagneripjr/learning-capture",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Capture errors, corrections, missing capabilities and better approaches as structured .learnings/ entries under a pinned entry-format contract, with a nudge when shell output looks like an error and, in Claude Code, a background capture at session stop that spends your model quota in projects that have a .learnings/ folder",
   "private": false
 }

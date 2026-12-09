@@ -1611,8 +1611,8 @@ the **same** number:
 | `plugins/<name>/.antigravity-plugin/plugin.json` | `.version` |
 | `.claude-plugin/marketplace.json` | that plugin's `.plugins[*].version` |
 
-Current: six solo plugins at **1.2.0**, `postmortem` at **1.3.1**, `okf-maintain` at **1.3.1**, `doc-this` at **1.4.0**,
-`farley-score` at **1.1.0**, `learning-capture` at **1.1.0**, Claude marketplace metadata **7.5.0**.
+Current: six solo plugins at **1.3.0**, `postmortem` at **1.4.0**, `okf-maintain` at **1.4.0**, `doc-this` at **1.5.0**,
+`farley-score` at **1.2.0**, `learning-capture` at **1.2.0**, Claude marketplace metadata **7.6.0**.
 
 Note what earned that 1.1.1: adding `evals/` changes nothing an installed plugin executes, so by the
 table above it is a `test:` change and no bump at all. The bump is not describing the change, it is
