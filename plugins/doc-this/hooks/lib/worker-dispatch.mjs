@@ -34,7 +34,7 @@ export function identityChangeError(previousWorker) {
   return `this agent was started as ${previousWorker}; its worker identity cannot change on continuation.`;
 }
 
-export function workerRegistry(dirName) {
+export function workerRegistry(dirName, { dirMode } = {}) {
   const pathFor = (sessionId, target) => {
     if (!sessionId || typeof target !== 'string' || !target) return null;
     const hash = createHash('sha256').update(`${sessionId}\0${target}`).digest('hex');
@@ -53,10 +53,11 @@ export function workerRegistry(dirName) {
     },
     write(sessionId, targets, worker, cwd) {
       if (!sessionId || !Array.isArray(targets) || targets.length === 0) return;
+      const mkdirOptions = dirMode === undefined ? { recursive: true } : { recursive: true, mode: dirMode };
       for (const target of targets) {
         const path = pathFor(sessionId, target);
         if (!path) continue;
-        mkdirSync(join(tmpdir(), dirName), { recursive: true, mode: 0o700 });
+        mkdirSync(join(tmpdir(), dirName), mkdirOptions);
         const temporary = `${path}.${process.pid}.tmp`;
         writeFileSync(temporary, JSON.stringify({ worker, cwd }), { mode: 0o600 });
         renameSync(temporary, path);

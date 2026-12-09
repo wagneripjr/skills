@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Harness, runNode } from './lib/harness.mjs';
@@ -89,6 +89,43 @@ allowed('failed spawn does not register an agent identity', fire(agents, 'follow
 allowed('session identity is isolated', fire(agents, 'send_input', { target: v1, message: 'Continue.' }, { session_id: `${session}-other` }));
 state(agents, complete);
 allowed('restored prerequisites allow an untagged known continuation', fire(agents, 'resume_agent', { id: v1 }));
+if (process.platform !== 'win32') {
+  const prevUmask = process.umask(0o022);
+  try {
+    const modeTmp = join(WORK, 'tmp-default-mode');
+    mkdirSync(modeTmp);
+    const controlDir = join(modeTmp, 'default-mkdir-control');
+    mkdirSync(controlDir, { recursive: true });
+    const postCmd = JSON.parse(readFileSync(join(HOOKS, 'codex-hooks.json'), 'utf8'))
+      .hooks.PostToolUse[0].hooks[0].command
+      .replace('${CLAUDE_PLUGIN_ROOT}', join(ROOT, 'plugins/doc-this'));
+    const scriptMatch = /^node\s+"([^"]+)"$/.exec(postCmd);
+    h.check('PostToolUse codex-hooks.json command resolves to a script', Boolean(scriptMatch), postCmd);
+    const modeEnv = { ...env, TMPDIR: modeTmp, TEMP: modeTmp, TMP: modeTmp };
+    const regResult = runNode(scriptMatch[1], {
+      cwd: agents,
+      env: modeEnv,
+      input: JSON.stringify({
+        session_id: `${session}-mode`,
+        cwd: agents,
+        tool_name: 'multi_agent_v1spawn_agent',
+        tool_input: { message: 'DOC_THIS_WORKER=doc-this-writer\nExecute.' },
+        hook_event_name: 'PostToolUse',
+        tool_response: JSON.stringify({ agent_id: 'mode-check-agent', nickname: null }),
+      }),
+    });
+    h.equal('Codex registry mode check exits 0', regResult.code, 0);
+    const regDir = join(modeTmp, 'codex-doc-this-agents');
+    const actualMode = statSync(regDir).mode & 0o777;
+    const expectedMode = statSync(controlDir).mode & 0o777;
+    h.equal('Codex worker registry directory uses default mkdir mode', actualMode, expectedMode);
+    const entries = readdirSync(regDir).filter((name) => name.endsWith('.json'));
+    h.equal('Codex worker registry wrote one state file', entries.length, 1);
+    h.equal('Codex worker registry entry keeps 0600 file mode', statSync(join(regDir, entries[0])).mode & 0o777, 0o600);
+  } finally {
+    process.umask(prevUmask);
+  }
+}
 
 h.section('Native patches scan every changed target');
 const patchRoot = project('patches', complete);
