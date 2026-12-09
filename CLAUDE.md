@@ -10,7 +10,7 @@ share nine gates and a `hooks/lib/`.
 |---|---|
 | Claude Code marketplace | `git push` + `claude plugin marketplace update` + `claude plugin update` |
 | Codex marketplace | `git push` + `codex plugin marketplace upgrade` + `codex plugin add` |
-| Antigravity (`agy` 1.5.27) | `agy plugin install ./plugins/<name>` or workspace `.agents/plugins.json` (no custom marketplace registry in 1.5.27) |
+| Antigravity (`agy` 1.5.27) | `agy plugin install ./plugins/<name>` or workspace `.agents/plugins/<name>/` (no custom marketplace registry in 1.5.27) |
 | Tessl registry | `.github/workflows/tessl-publish.yml`, **never the CLI** |
 
 ### FR-LAYOUT-1 · One directory per plugin, serving every channel
@@ -731,7 +731,7 @@ manifest. The three hook-bearing plugins ship root `hooks.json` files (Antigravi
   HTTPS `.zip` archive feeds with `sha256` (rejecting both Claude's path-string sources and Codex's
   `local` sources), and `agy plugin install <name>@<marketplace>` rejects unregistered custom
   marketplaces (`unknown marketplace`). Plugins install individually from a checkout
-  (`agy plugin install ./plugins/<name>`) or at workspace scope via `.agents/plugins.json`.
+  (`agy plugin install ./plugins/<name>`) or at workspace scope under `<workspace>/.agents/plugins/<name>/`.
 
 Run `node scripts/verify-native-hosts.mjs` separately for native CLI installation and loader
 checks. Hook trust is a host prerequisite; do not persist trust bypasses in user configuration.

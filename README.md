@@ -67,8 +67,8 @@ Every plugin ships `.antigravity-plugin/plugin.json` and, for the three plugins 
 (`doc-this`, `learning-capture`, `okf-maintain`), a root `hooks.json` so Antigravity loads them
 natively without converting the Claude Code manifest.
 
-Install a plugin at user scope from a local checkout or GitHub subpath, or register selected
-plugins at workspace scope via `.agents/plugins.json`:
+Install a plugin at user scope from a local checkout, or copy selected plugins into a workspace's
+`.agents/plugins/<name>/` directory:
 
 ```bash
 # User scope from a local checkout (one plugin at a time)
@@ -83,8 +83,9 @@ agy plugin validate ./plugins/okf-maintain
 `agy` 1.5.27 does not support adding custom third-party `marketplace.json` catalogs (`agy plugin
 install <name>@wagner-skills-marketplace` fails with `unknown marketplace`, and `agy plugin
 validate <marketplace.json>` accepts only HTTPS `.zip` archive feeds with `sha256`). For
-workspace-scoped installation from a checkout, declare `entries` with `include_only` in
-`<workspace>/.agents/plugins.json` or copy the plugin folder into `<workspace>/.agents/plugins/`.
+workspace-scoped installation, place the plugin folder in `<workspace>/.agents/plugins/<name>/`
+(or reference a directory inside the workspace from `<workspace>/.agents/plugins.json`; paths
+outside the workspace are not loaded).
 
 Notes on Antigravity parity (verified on `agy` 1.5.27):
 
