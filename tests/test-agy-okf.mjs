@@ -4,12 +4,12 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { Harness, runNode, skip } from './lib/harness.mjs';
+import { registeredAgyCommand } from './lib/agy-hooks.mjs';
 
 if (spawnSync('git', ['--version']).status !== 0) skip('git is required');
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const PLUGIN = join(ROOT, 'plugins/okf-maintain');
-const HOOK = join(PLUGIN, 'hooks/agy-index-regen.mjs');
 const h = new Harness('Antigravity okf-maintain native hook contracts');
 const WORK = h.mkTemp('agy-okf-');
 const SENTINEL = 'AGY_OKF_SECRET_SENTINEL_9912';
@@ -30,12 +30,13 @@ function repo(name) {
   return root;
 }
 
-// Run with hook cwd = PLUGIN to match Antigravity's real execution directory!
-function fire(event, payload) {
-  const r = runNode(HOOK, {
+function fire(event, payload, toolName = 'write_file') {
+  const tool = typeof payload === 'object' && payload?.toolCall?.name ? payload.toolCall.name : toolName;
+  const cmd = registeredAgyCommand(PLUGIN, 'okf-maintain', event, tool);
+  const r = runNode(cmd.script, {
     cwd: PLUGIN,
     env,
-    args: [event],
+    args: cmd.args,
     input: typeof payload === 'string' ? payload : JSON.stringify(payload),
   });
   h.equal(`${event} exits 0`, r.code, 0);
@@ -60,8 +61,10 @@ const resWrite = fire('PostToolUse', {
   toolCall: { id: 'call_1', name: 'write_file', args: { Path: join(target, 'docs/alpha.md'), Content: '# Alpha\n' } },
 });
 h.equal('write_file PostToolUse returns empty object', JSON.stringify(resWrite), '{}');
-h.check('edited repository index is regenerated', existsSync(join(target, 'docs/index.md')));
-h.check('unrelated session repository index is untouched', !existsSync(join(session, 'index.md')));
+h.check('edited repository docs/index.md and root index.md are regenerated',
+  existsSync(join(target, 'docs/index.md')) && existsSync(join(target, 'index.md')));
+h.check('unrelated session repository docs/index.md and root index.md are untouched',
+  !existsSync(join(session, 'docs/index.md')) && !existsSync(join(session, 'index.md')));
 h.check('generated index contains no env sentinel', !readFileSync(join(target, 'docs/index.md'), 'utf8').includes(SENTINEL));
 
 write(join(target, 'docs/beta.md'), '# Beta\n');
@@ -84,7 +87,8 @@ fire('PostToolUse', {
   error: 'permission denied',
   toolCall: { id: 'call_3', name: 'write_file', args: { Path: 'docs/alpha.md', Content: '# Alpha\n' } },
 });
-h.check('PostToolUse with non-empty error skips regeneration', !existsSync(join(failedRepo, 'docs/index.md')));
+h.check('PostToolUse with non-empty error skips regeneration',
+  !existsSync(join(failedRepo, 'docs/index.md')) && !existsSync(join(failedRepo, 'index.md')));
 
 for (const [label, raw] of [['empty stdin', ''], ['malformed JSON', 'not json'], ['JSON null', 'null']]) {
   const res = fire('PostToolUse', raw);

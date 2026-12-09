@@ -95,5 +95,13 @@ for (const plugin of ['doc-this', 'okf-maintain']) {
   h.equal(`${plugin} ships the canonical Antigravity transport independently`,
     readFileSync(join(root, 'plugins', plugin, 'hooks/lib/agy-tools.mjs'), 'utf8'), canonical);
 }
+const canonicalEnvelope = readFileSync(join(root, 'scripts/lib/agy-envelope.mjs'), 'utf8');
+for (const target of [
+  'plugins/doc-this/hooks/lib/agy-envelope.mjs',
+  'plugins/okf-maintain/hooks/lib/agy-envelope.mjs',
+  'plugins/learning-capture/skills/learning-capture/scripts/adapters/agy-envelope.mjs',
+]) {
+  h.equal(`${target} matches canonical agy-envelope.mjs`, readFileSync(join(root, target), 'utf8'), canonicalEnvelope);
+}
 
 h.done();

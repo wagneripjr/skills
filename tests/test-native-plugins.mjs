@@ -49,13 +49,13 @@ for (const entry of claude.plugins) {
     const agyHooks = json(`${entry.source}/hooks.json`);
     const group = agyHooks[entry.name];
     h.check(`${entry.name} Antigravity hooks.json defines its named hook group`, Boolean(group && typeof group === 'object'));
-    const commands = Object.values(group ?? {}).flatMap((items) =>
-      Array.isArray(items) ? items.flatMap((item) => (Array.isArray(item?.hooks) ? item.hooks : [item])) : [],
-    ).map((hook) => String(hook?.command ?? ''));
-    h.check(`${entry.name} Antigravity hooks.json registers at least one relative Node script`, commands.length > 0 && commands.every((cmd) => {
-      const match = /^node (\.\/hooks\/[\w.-]+\.mjs)\b/.exec(cmd);
-      return Boolean(match && existsSync(join(base, match[1])));
-    }), commands.join(' | '));
+    const entries = Object.entries(group ?? {}).flatMap(([eventName, items]) =>
+      (Array.isArray(items) ? items : []).flatMap((item) =>
+        (Array.isArray(item?.hooks) ? item.hooks : [item]).map((hook) => [eventName, String(hook?.command ?? '')])));
+    h.check(`${entry.name} Antigravity hooks.json registers relative Node scripts with matching event args`, entries.length > 0 && entries.every(([eventName, cmd]) => {
+      const match = /^node (\.\/hooks\/[\w.-]+\.mjs)\s+(\S+)$/.exec(cmd);
+      return Boolean(match && existsSync(join(base, match[1])) && match[2] === eventName);
+    }), entries.map(([ev, cmd]) => `${ev}:${cmd}`).join(' | '));
   } else {
     h.check(`${entry.name} has no unexpected Antigravity hooks.json`, !existsSync(join(base, 'hooks.json')));
   }

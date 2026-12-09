@@ -1,13 +1,19 @@
 #!/usr/bin/env node
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Harness, runNode } from './lib/harness.mjs';
+import { registeredAgyCommand } from './lib/agy-hooks.mjs';
+import { evaluate as evaluateAgy } from '../plugins/doc-this/hooks/agy-hook-adapter.mjs';
+import { evaluate as dispatchGate } from '../plugins/doc-this/hooks/doc-this-dispatch-gate.mjs';
+import { evaluate as phaseGate } from '../plugins/doc-this/hooks/doc-this-phase-gate.mjs';
+import { evaluate as checkpointGate } from '../plugins/doc-this/hooks/doc-this-checkpoint-gate.mjs';
+import { evaluate as coverageGate } from '../plugins/doc-this/hooks/doc-this-coverage-gate.mjs';
+import { evaluate as artifactGate } from '../plugins/doc-this/hooks/doc-this-artifact-completeness-gate.mjs';
+import { evaluate as describeGate } from '../plugins/doc-this/hooks/doc-this-describe-only-gate.mjs';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const PLUGIN = join(ROOT, 'plugins/doc-this');
-const HOOKS = join(PLUGIN, 'hooks');
-const ADAPTER = join(HOOKS, 'agy-hook-adapter.mjs');
 const h = new Harness('Antigravity doc-this native hook contracts');
 const WORK = h.mkTemp('agy-doc-this-');
 const TEMP = join(WORK, 'tmp');
@@ -16,6 +22,16 @@ mkdirSync(TEMP);
 const SENTINEL = 'AGY_SECRET_ENV_SENTINEL_DO_NOT_LEAK_7741';
 const env = { AGY_HOME, TMPDIR: TEMP, TEMP, TMP: TEMP, AGY_TEST_SECRET: SENTINEL };
 const conv = `agy-doc-this-conv-${process.pid}`;
+const withChildTmp = async (fn) => {
+  const saved = { TMPDIR: process.env.TMPDIR, TEMP: process.env.TEMP, TMP: process.env.TMP, AGY_HOME: process.env.AGY_HOME };
+  Object.assign(process.env, { TMPDIR: TEMP, TEMP, TMP: TEMP, AGY_HOME });
+  try { return await fn(); } finally {
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+};
 
 const write = (path, value) => {
   mkdirSync(dirname(path), { recursive: true });
@@ -35,8 +51,8 @@ const project = (name, value) => {
   return root;
 };
 
-// Always run from PLUGIN directory to match Antigravity's real hook cwd!
 const fire = (event, root, tool, args, extra = {}) => {
+  const cmd = registeredAgyCommand(PLUGIN, 'doc-this', event, tool);
   const payload = {
     hookEventName: event,
     conversationId: conv,
@@ -46,10 +62,10 @@ const fire = (event, root, tool, args, extra = {}) => {
     ...(tool ? { toolCall: { id: 'call_1', name: tool, args } } : {}),
     ...extra,
   };
-  const result = runNode(ADAPTER, {
+  const result = runNode(cmd.script, {
     cwd: PLUGIN,
     env,
-    args: [event],
+    args: cmd.args,
     input: JSON.stringify(payload),
   });
   let output;
@@ -67,33 +83,58 @@ const spawnWorker = (root, worker, extra = {}) => fire(
 );
 const denied = (label, res, fragment) =>
   h.check(label, res.decision === 'deny' && (!fragment || String(res.reason || '').includes(fragment)), JSON.stringify(res));
+const deniedExact = (label, res, expectedDecision) =>
+  h.equal(label, `${res.decision}:${res.reason}`, `deny:${expectedDecision.output.hookSpecificOutput.permissionDecisionReason}`);
 const allowed = (label, res) =>
   h.check(label, res.decision === 'allow', JSON.stringify(res));
 
 h.section('Worker dispatch gates on invoke_subagent');
 const absent = project('no-state');
 for (const worker of ['scout', 'code-analyst', 'archaeologist', 'detective', 'architect', 'writer', 'reviewer']) {
-  denied(`${worker} denied without anchor`, spawnWorker(absent, `doc-this-${worker}`), 'dispatch-gate');
+  const expected = await withChildTmp(() => dispatchGate({ sessionId: conv, cwd: absent, host: 'agy', toolInput: { skill: `doc-this:doc-this-${worker}` } }));
+  deniedExact(`${worker} denied without anchor with exact evaluator reason`, spawnWorker(absent, `doc-this-${worker}`), expected);
 }
 allowed('optional tracer allowed without anchor', spawnWorker(absent, 'doc-this-tracer'));
 allowed('ordinary unrelated subagent allowed', fire('PreToolUse', absent, 'invoke_subagent', {
   TypeName: 'research', Role: 'Code Explorer', Prompt: 'Inspect README.md.',
 }));
-denied('reserved worker Role without marker denied', fire('PreToolUse', absent, 'invoke_subagent', {
+allowed('prose role title without marker is allowed like Codex', fire('PreToolUse', absent, 'invoke_subagent', {
+  TypeName: 'self', Role: 'Doc This Writer', Prompt: 'Inspect README.md.',
+}));
+allowed('missing cwd and workspacePaths allows instead of evaluating plugin directory', fire('PreToolUse', '', 'invoke_subagent', {
+  TypeName: 'self', Role: 'Worker', Prompt: 'DOC_THIS_WORKER=doc-this-writer\nWrite specs.',
+}, { cwd: '', workspacePaths: [] }));
+denied('reserved worker identifier Role without marker denied', fire('PreToolUse', absent, 'invoke_subagent', {
   TypeName: 'self', Role: 'doc-this-writer', Prompt: 'Write specs.',
-}), 'first prompt line');
+}), 'first message line');
 denied('unknown marked worker denied', spawnWorker(absent, 'doc-this-unknown'), 'supported');
 
 const pipeline = project('pipeline', { checkpoints: { scout: true } });
-denied('missing handshakes reach phase-gate', spawnWorker(pipeline, 'doc-this-code-analyst'), 'phase-gate');
+deniedExact(
+  'missing handshakes match phase-gate reason verbatim',
+  spawnWorker(pipeline, 'doc-this-code-analyst'),
+  await withChildTmp(() => phaseGate({ sessionId: conv, cwd: pipeline, host: 'agy', toolInput: { skill: 'doc-this:doc-this-code-analyst' } })),
+);
 state(pipeline, { ...complete, checkpoints: {} });
-denied('missing predecessor reaches checkpoint-gate', spawnWorker(pipeline, 'doc-this-writer'), 'checkpoint-gate');
+deniedExact(
+  'missing predecessor matches checkpoint-gate reason verbatim',
+  spawnWorker(pipeline, 'doc-this-writer'),
+  await withChildTmp(() => checkpointGate({ sessionId: conv, cwd: pipeline, host: 'agy', toolInput: { skill: 'doc-this:doc-this-writer' } })),
+);
 state(pipeline, complete);
 write(join(pipeline, '.doc-this/context/file-manifest.json'), { files: [{ path: 'src/a.ts', class: 'source', subclass: 'code' }] });
-denied('unread source reaches coverage-gate', spawnWorker(pipeline, 'doc-this-detective'), 'analysis coverage');
+deniedExact(
+  'unread source matches coverage-gate reason verbatim',
+  spawnWorker(pipeline, 'doc-this-detective'),
+  await withChildTmp(() => coverageGate({ sessionId: conv, cwd: pipeline, host: 'agy', toolInput: { skill: 'doc-this:doc-this-detective' } })),
+);
 write(join(pipeline, '.doc-this/context/coverage-ledger.json'), { files_analyzed: ['src/a.ts'] });
 write(join(pipeline, '.doc-this/context/modules.json'), { modules: [{ name: 'a', all_files: ['src/a.ts'], entities: ['Entity'] }] });
-denied('missing data dictionary reaches artifact-completeness-gate', spawnWorker(pipeline, 'doc-this-detective'), 'artifact-completeness');
+deniedExact(
+  'missing data dictionary matches artifact-completeness-gate reason verbatim',
+  spawnWorker(pipeline, 'doc-this-detective'),
+  await withChildTmp(() => artifactGate({ sessionId: conv, cwd: pipeline, host: 'agy', toolInput: { skill: 'doc-this:doc-this-detective' } })),
+);
 write(join(pipeline, '.doc-this-sdd/data-dictionary/a.md'), 'Entity exists.');
 allowed('completed prerequisites allow detective', spawnWorker(pipeline, 'doc-this-detective'));
 
@@ -107,12 +148,17 @@ fire('PostToolUse', agents, 'invoke_subagent', {
   result: `Created the following subagent:\n{\n  "conversationId": "${subId}",\n  "logAbsoluteUri": "file:///tmp/log"\n}`,
 });
 state(agents, { ...complete, checkpoints: {} });
-denied('untagged send_message to registered writer enforces gates from registered cwd',
-  fire('PreToolUse', absent, 'send_message', { Recipient: subId, Message: 'Continue writing.' }), 'checkpoint-gate');
+deniedExact(
+  'untagged send_message to registered writer enforces checkpoint-gate verbatim',
+  fire('PreToolUse', absent, 'send_message', { Recipient: subId, Message: 'Continue writing.' }),
+  await withChildTmp(() => checkpointGate({ sessionId: conv, cwd: agents, host: 'agy', toolInput: { skill: 'doc-this:doc-this-writer' } })),
+);
 denied('send_message cannot relabel a registered writer',
   fire('PreToolUse', agents, 'send_message', { Recipient: subId, Message: 'DOC_THIS_WORKER=doc-this-tracer\nContinue.' }), 'identity cannot change');
 allowed('unrelated send_message is unaffected',
   fire('PreToolUse', agents, 'send_message', { Recipient: 'other-subagent', Message: 'Continue.' }));
+allowed('marked send_message with no cwd and no registered agent allows',
+  fire('PreToolUse', '', 'send_message', { Recipient: 'unknown-sub', Message: 'DOC_THIS_WORKER=doc-this-writer\nContinue.' }, { cwd: '', workspacePaths: [] }));
 fire('PostToolUse', agents, 'invoke_subagent', {
   TypeName: 'self', Role: 'Writer', Prompt: 'DOC_THIS_WORKER=doc-this-writer\nExecute.',
 }, {
@@ -125,14 +171,46 @@ state(agents, complete);
 allowed('restored prerequisites allow untagged continuation',
   fire('PreToolUse', agents, 'send_message', { Recipient: subId, Message: 'Continue.' }));
 
-h.section('write_file and edit_file gates plus PreInvocation advisory delivery');
+h.section('write_file, append projection, edit_file, and PreInvocation advisory delivery');
 const edits = project('edits', complete);
 allowed('ordinary file outside staging is allowed', fire('PreToolUse', edits, 'write_file', {
   Path: 'README.md', Content: '# Hello\nRecommend something.\n',
 }));
-denied('write_file pact violation in staging is denied with same reason', fire('PreToolUse', edits, 'write_file', {
+const expectedDescribe = await withChildTmp(() => describeGate({
+  sessionId: conv,
+  cwd: edits,
+  host: 'agy',
+  toolInput: { file_path: join(edits, '.doc-this-sdd/bad.md'), content: '🟡 inferred behavior\n' },
+}));
+deniedExact('write_file pact violation matches describe-only-gate reason verbatim', fire('PreToolUse', edits, 'write_file', {
   Path: '.doc-this-sdd/bad.md', Content: '🟡 inferred behavior\n',
-}), 'describe-only pact violation');
+}), expectedDescribe);
+write(join(edits, '.doc-this-sdd/fenced.md'), '# Sample\n```text\n');
+allowed('append inside an existing open Markdown fence is allowed like Claude Write', fire('PreToolUse', edits, 'write_file', {
+  Path: '.doc-this-sdd/fenced.md', Content: '🟡 inside fence\n```\n', Append: true,
+}));
+write(join(edits, '.doc-this-sdd/plain.md'), '# Sample\nObserved.\n');
+const expectedAppend = await withChildTmp(() => describeGate({
+  sessionId: conv,
+  cwd: edits,
+  host: 'agy',
+  toolInput: { file_path: join(edits, '.doc-this-sdd/plain.md'), content: '# Sample\nObserved.\n🟡 outside fence\n' },
+}));
+deniedExact('append outside fence is judged as resulting file', fire('PreToolUse', edits, 'write_file', {
+  Path: '.doc-this-sdd/plain.md', Content: '🟡 outside fence\n', Append: true,
+}), expectedAppend);
+if (process.getuid?.() !== 0 && process.platform !== 'win32') {
+  const lockedFile = join(edits, '.doc-this-sdd/unreadable.md');
+  write(lockedFile, '# Locked\n');
+  chmodSync(lockedFile, 0);
+  try {
+    allowed('append to unreadable existing file is let through when result cannot be known', fire('PreToolUse', edits, 'write_file', {
+      Path: '.doc-this-sdd/unreadable.md', Content: '🟡 unknown context\n', Append: true,
+    }));
+  } finally {
+    chmodSync(lockedFile, 0o644);
+  }
+}
 denied('edit_file single Replacement pact violation is denied', fire('PreToolUse', edits, 'edit_file', {
   Path: '.doc-this-sdd/a.md', Target: 'Observed.', Replacement: 'Recommend refactoring.',
 }), 'describe-only pact violation');
@@ -158,9 +236,25 @@ h.check('PreInvocation delivers queued promote warning via injectSteps',
   String(injected.injectSteps?.[0]?.systemMessage?.systemMessage || '').includes('docs/adr/ADR-001.md'), JSON.stringify(injected));
 h.equal('second PreInvocation is empty after drain', JSON.stringify(fire('PreInvocation', edits, null, null)), '{}');
 
-h.section('Fail-open contract on malformed inputs and bypass isolation');
+h.section('Inner time bound, malformed inputs, and bypass isolation');
+{
+  const started = Date.now();
+  const stalled = await evaluateAgy({
+    hookEventName: 'PreToolUse',
+    conversationId: conv,
+    cwd: edits,
+    toolCall: { id: 'c_timeout', name: 'write_file', args: { Path: '.doc-this-sdd/slow.md', Content: '🟡' } },
+  }, 'PreToolUse', {
+    checkTimeoutMs: 30,
+    totalTimeoutMs: 100,
+    describeCheck: () => new Promise(() => {}),
+  });
+  h.equal('stalled PreToolUse check answers allow when its inner time bound expires', JSON.stringify(stalled), '{"decision":"allow"}');
+  h.check('stalled check returns promptly within inner deadline', Date.now() - started < 1000);
+}
+const preCmd = registeredAgyCommand(PLUGIN, 'doc-this', 'PreToolUse', 'write_file');
 for (const [label, raw] of [['empty stdin', ''], ['bad JSON', '{{'], ['JSON null', 'null']]) {
-  const r = runNode(ADAPTER, { cwd: PLUGIN, env, args: ['PreToolUse'], input: raw });
+  const r = runNode(preCmd.script, { cwd: PLUGIN, env, args: preCmd.args, input: raw });
   h.equal(`PreToolUse fails open with decision allow on ${label}`, r.stdout.trim(), '{"decision":"allow"}');
   h.equal(`PreToolUse exits 0 on ${label}`, r.code, 0);
 }
@@ -173,15 +267,27 @@ denied('Antigravity bypass does not exempt another conversation',
   spawnWorker(absent, 'doc-this-writer', { conversationId: `${conv}-other`, rootConversationId: `${conv}-other` }));
 
 h.section('No env leakage in logs or state files and hooks.json matchers');
+function dirContains(dir, needle) {
+  if (!existsSync(dir)) return false;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (dirContains(p, needle)) return true;
+    } else if (readFileSync(p, 'utf8').includes(needle)) {
+      return true;
+    }
+  }
+  return false;
+}
+const canaryDir = join(WORK, 'sentinel-canary');
+write(join(canaryDir, 'planted.log'), `prefix ${SENTINEL} suffix\n`);
+h.check('canary: env scanner detects a planted sentinel', dirContains(canaryDir, SENTINEL));
+h.check('control: env scanner clears benign text', !dirContains(canaryDir, 'NOT_IN_FILE'));
+
 const logPath = join(AGY_HOME, 'logs', 'doc-this-gates.log');
 h.check('Antigravity decisions write the Antigravity gate log', existsSync(logPath));
-h.check('gate log holds no environment sentinel', !readFileSync(logPath, 'utf8').includes(SENTINEL));
-const agentDir = join(TEMP, 'agy-doc-this-agents');
-if (existsSync(agentDir)) {
-  for (const f of readdirSync(agentDir)) {
-    h.check(`agent registry ${f} holds no environment sentinel`, !readFileSync(join(agentDir, f), 'utf8').includes(SENTINEL));
-  }
-}
+h.check('gate log holds no environment sentinel', !dirContains(AGY_HOME, SENTINEL));
+h.check('agent registry holds no environment sentinel', !dirContains(join(TEMP, 'agy-doc-this-agents'), SENTINEL));
 
 const rootHooks = JSON.parse(readFileSync(join(PLUGIN, 'hooks.json'), 'utf8'))['doc-this'];
 const preRe = new RegExp(rootHooks.PreToolUse[0].matcher);
