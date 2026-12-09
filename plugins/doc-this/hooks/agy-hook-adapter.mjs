@@ -1,5 +1,15 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import {
+  closeSync,
+  constants,
+  existsSync,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readSync,
+  realpathSync,
+} from 'node:fs';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
   agyEditsOf,
@@ -11,7 +21,7 @@ import {
   readStdinJson,
   sessionCwdOf,
 } from './lib/agy-tools.mjs';
-import { VERSION } from './lib/doc-this-checks.mjs';
+import { VERSION, bypassActive, resolveProject, statePath } from './lib/doc-this-checks.mjs';
 import {
   DISPATCH_CHECKS,
   identityChangeError,
@@ -22,10 +32,11 @@ import {
 import { evaluate as describe } from './doc-this-describe-only-gate.mjs';
 import { evaluate as promote } from './doc-this-promote-warning.mjs';
 
+export const MAX_APPEND_PROJECTION_BYTES = 1024 * 1024;
 const ADVISORY_NS = 'agy-doc-this';
 const DEFAULT_CHECK_TIMEOUT_MS = 2000;
 const DEFAULT_TOTAL_TIMEOUT_MS = 7000;
-const registry = workerRegistry('agy-doc-this-agents');
+const registry = workerRegistry('agy-doc-this-agents', { dirMode: 0o700 });
 
 function agyDeny(reason) {
   return { decision: 'deny', reason: String(reason ?? '') };
@@ -67,15 +78,92 @@ function runWithBudget(fn, ms) {
   });
 }
 
-function projectEditForDescribe(edit) {
-  if (edit.operation !== 'append') return { ok: true, toolInput: edit };
-  if (!existsSync(edit.file_path)) return { ok: true, toolInput: edit };
+function governedProjectRoot(edit, baseCtx) {
+  if (bypassActive(baseCtx.sessionId, baseCtx.host)) return null;
+  const filePath = edit.file_path || '';
+  if (!filePath) return null;
+  let projectRoot = resolveProject(filePath, baseCtx.cwd);
+  if (!projectRoot && baseCtx.cwd && statePath(baseCtx.cwd)) projectRoot = baseCtx.cwd;
+  if (!projectRoot) return null;
+  const absFilePath = isAbsolute(filePath) ? resolve(filePath) : resolve(baseCtx.cwd, filePath);
+  const rel = relative(projectRoot, absFilePath).split(sep).join('/');
+  return /^(\.doc-this-sdd|_doc_this_sdd)\//.test(rel) ? projectRoot : null;
+}
+
+function readBoundedUtf8(filePath, maxBytes) {
+  const flags = constants.O_RDONLY | (constants.O_NOFOLLOW || 0);
+  let fd;
   try {
-    const existing = readFileSync(edit.file_path, 'utf8');
-    return { ok: true, toolInput: { ...edit, content: existing + edit.content } };
+    fd = openSync(filePath, flags);
+    const st = fstatSync(fd);
+    if (!st.isFile() || st.size > maxBytes) return null;
+    const buf = Buffer.allocUnsafe(maxBytes + 1);
+    let total = 0;
+    while (total <= maxBytes) {
+      const n = readSync(fd, buf, total, buf.length - total, null);
+      if (n === 0) break;
+      total += n;
+    }
+    if (total > maxBytes) return null;
+    return buf.subarray(0, total).toString('utf8');
+  } catch {
+    return null;
+  } finally {
+    if (fd !== undefined) {
+      try { closeSync(fd); } catch {}
+    }
+  }
+}
+
+function projectEditForDescribe(edit, baseCtx) {
+  if (edit.operation !== 'append') return { ok: true, toolInput: edit };
+  const projectRoot = governedProjectRoot(edit, baseCtx);
+  if (!projectRoot) return { ok: true, toolInput: edit };
+  if (edit.content === '') return { ok: true, toolInput: edit };
+  if (!baseCtx.cwd) return { ok: false, toolInput: edit };
+  let realWorkspace;
+  let realProjectRoot;
+  try {
+    realWorkspace = realpathSync(baseCtx.cwd);
+    realProjectRoot = realpathSync(projectRoot);
   } catch {
     return { ok: false, toolInput: edit };
   }
+  const absCwd = resolve(baseCtx.cwd);
+  const absFile = resolve(absCwd, edit.file_path);
+  let relFromWorkspace = relative(absCwd, absFile);
+  if (!relFromWorkspace || relFromWorkspace === '.' || relFromWorkspace.startsWith('..') || isAbsolute(relFromWorkspace)) {
+    relFromWorkspace = relative(realWorkspace, absFile);
+  }
+  if (!relFromWorkspace || relFromWorkspace === '.' || relFromWorkspace.startsWith('..') || isAbsolute(relFromWorkspace)) {
+    return { ok: false, toolInput: edit };
+  }
+  const segments = relFromWorkspace.split(sep).filter(Boolean);
+  if (segments.length === 0) return { ok: false, toolInput: edit };
+  let cur = realWorkspace;
+  for (let i = 0; i < segments.length; i += 1) {
+    cur = join(cur, segments[i]);
+    let st;
+    try {
+      st = lstatSync(cur);
+    } catch (err) {
+      if (err?.code === 'ENOENT') return { ok: true, toolInput: edit };
+      return { ok: false, toolInput: edit };
+    }
+    if (st.isSymbolicLink()) return { ok: false, toolInput: edit };
+    const isLast = i === segments.length - 1;
+    if (!isLast && !st.isDirectory()) return { ok: false, toolInput: edit };
+    if (isLast && (!st.isFile() || st.size > MAX_APPEND_PROJECTION_BYTES)) {
+      return { ok: false, toolInput: edit };
+    }
+  }
+  const stagedRel = relative(realProjectRoot, cur).split(sep).join('/');
+  if (!/^(\.doc-this-sdd|_doc_this_sdd)\//.test(stagedRel)) {
+    return { ok: false, toolInput: edit };
+  }
+  const existing = readBoundedUtf8(cur, MAX_APPEND_PROJECTION_BYTES);
+  if (existing === null) return { ok: false, toolInput: edit };
+  return { ok: true, toolInput: { ...edit, content: existing + edit.content } };
 }
 
 export async function evaluate(input, eventArg = '', options = {}) {
@@ -113,7 +201,8 @@ export async function evaluate(input, eventArg = '', options = {}) {
   const dispatchChecks = Array.isArray(options.dispatchChecks) ? options.dispatchChecks : DISPATCH_CHECKS;
   const describeCheck = typeof options.describeCheck === 'function' ? options.describeCheck : describe;
   const promoteCheck = typeof options.promoteCheck === 'function' ? options.promoteCheck : promote;
-  const deadline = Date.now() + totalTimeoutMs;
+  const deadline = Number.isFinite(options.deadline) ? Number(options.deadline) : Date.now() + totalTimeoutMs;
+  if (Date.now() >= deadline) return agyAllow();
   const runBounded = (check, ctx) => {
     const remaining = deadline - Date.now();
     return runWithBudget(() => check(ctx), Math.min(checkTimeoutMs, remaining));
@@ -175,7 +264,8 @@ export async function evaluate(input, eventArg = '', options = {}) {
     const advisories = [];
     const promoted = new Set();
     for (const edit of edits) {
-      const projected = projectEditForDescribe(edit);
+      if (Date.now() >= deadline) return agyAllow();
+      const projected = projectEditForDescribe(edit, baseCtx);
       if (projected.ok) {
         const describeOutcome = await runBounded(describeCheck, { ...baseCtx, toolInput: projected.toolInput });
         if (describeOutcome.timedOut || !describeOutcome.value) return agyAllow();
@@ -204,14 +294,18 @@ if (process.argv[1] && existsSync(process.argv[1]) && import.meta.url === pathTo
     process.exit(0);
   }
   const eventArg = process.argv[2] ?? '';
+  const deadline = Date.now() + DEFAULT_TOTAL_TIMEOUT_MS;
   let output = eventArg === 'PreToolUse' ? agyAllow() : {};
   try {
-    const stdinResult = await runWithBudget(() => readStdinJson(), DEFAULT_CHECK_TIMEOUT_MS);
+    const stdinBudget = Math.min(DEFAULT_CHECK_TIMEOUT_MS, deadline - Date.now());
+    const stdinResult = await runWithBudget(() => readStdinJson(), stdinBudget);
     if (!stdinResult.timedOut && stdinResult.value?.ok) {
-      output = await evaluate(stdinResult.value.value, eventArg);
+      output = await evaluate(stdinResult.value.value, eventArg, { deadline });
     }
   } catch {
     output = eventArg === 'PreToolUse' ? agyAllow() : {};
   }
-  process.stdout.write(`${JSON.stringify(output)}\n`);
+  process.stdin.destroy();
+  process.stdout.on('error', () => process.exit(0));
+  process.stdout.write(`${JSON.stringify(output)}\n`, () => process.exit(0));
 }

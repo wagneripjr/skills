@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Harness, runNode } from './lib/harness.mjs';
 import { registeredAgyCommand } from './lib/agy-hooks.mjs';
-import { evaluate as evaluateAgy } from '../plugins/doc-this/hooks/agy-hook-adapter.mjs';
+import { MAX_APPEND_PROJECTION_BYTES, evaluate as evaluateAgy } from '../plugins/doc-this/hooks/agy-hook-adapter.mjs';
 import { evaluate as dispatchGate } from '../plugins/doc-this/hooks/doc-this-dispatch-gate.mjs';
 import { evaluate as phaseGate } from '../plugins/doc-this/hooks/doc-this-phase-gate.mjs';
 import { evaluate as checkpointGate } from '../plugins/doc-this/hooks/doc-this-checkpoint-gate.mjs';
@@ -199,6 +200,73 @@ const expectedAppend = await withChildTmp(() => describeGate({
 deniedExact('append outside fence is judged as resulting file', fire('PreToolUse', edits, 'write_file', {
   Path: '.doc-this-sdd/plain.md', Content: '🟡 outside fence\n', Append: true,
 }), expectedAppend);
+const expectedMissingAppend = await withChildTmp(() => describeGate({
+  sessionId: conv,
+  cwd: edits,
+  host: 'agy',
+  toolInput: { file_path: join(edits, '.doc-this-sdd/missing-new.md'), content: '🟡 appended to missing file\n' },
+}));
+deniedExact('append to missing staged file is judged on appended text', fire('PreToolUse', edits, 'write_file', {
+  Path: '.doc-this-sdd/missing-new.md', Content: '🟡 appended to missing file\n', Append: true,
+}), expectedMissingAppend);
+const outsideSample = join(WORK, 'outside-sample.md');
+write(outsideSample, '🟡 EXTERNAL_SAMPLE_LINE_9911\n');
+write(join(edits, 'README.md'), 'EXISTING_README_TEXT_DO_NOT_READ\n');
+{
+  let seenContent = null;
+  const res = await evaluateAgy({
+    hookEventName: 'PreToolUse',
+    conversationId: conv,
+    cwd: edits,
+    toolCall: { id: 'c_out_scope', name: 'write_file', args: { Path: 'README.md', Content: 'Added line.\n', Append: true } },
+  }, 'PreToolUse', {
+    describeCheck: (ctx) => {
+      seenContent = ctx.toolInput.content;
+      return { code: 0, output: {} };
+    },
+  });
+  allowed('out-of-scope append is allowed', res);
+  h.equal('out-of-scope append does not read existing file before checking gate scope', seenContent, 'Added line.\n');
+}
+if (process.platform !== 'win32') {
+  symlinkSync(outsideSample, join(edits, 'notes-link.md'));
+  const outScopeAppend = fire('PreToolUse', edits, 'write_file', {
+    Path: 'notes-link.md', Content: 'More notes.\n', Append: true,
+  });
+  allowed('append outside staging scope does not inspect target file', outScopeAppend);
+  symlinkSync(outsideSample, join(edits, '.doc-this-sdd/escape-link.md'));
+  const symlinkAppend = fire('PreToolUse', edits, 'write_file', {
+    Path: '.doc-this-sdd/escape-link.md', Content: 'Observed fact.\n', Append: true,
+  });
+  allowed('append to symlink inside staging is let through without reading target', symlinkAppend);
+  h.check('append symlink refusal never quotes linked file text',
+    !JSON.stringify(symlinkAppend).includes('EXTERNAL_SAMPLE_LINE_9911'));
+  const symlinkedStaging = project('symlinked-staging', complete);
+  const outsideStagingDir = join(WORK, 'outside-staging-dir');
+  write(join(outsideStagingDir, 'doc.md'), '🟡 OUTSIDE_DIR_SAMPLE_4422\n');
+  symlinkSync(outsideStagingDir, join(symlinkedStaging, '.doc-this-sdd'));
+  const parentLinkAppend = fire('PreToolUse', symlinkedStaging, 'write_file', {
+    Path: '.doc-this-sdd/doc.md', Content: 'Observed fact.\n', Append: true,
+  });
+  allowed('append through symlinked staging directory is let through safely', parentLinkAppend);
+  h.check('append through symlinked staging directory never quotes external text',
+    !JSON.stringify(parentLinkAppend).includes('OUTSIDE_DIR_SAMPLE_4422'));
+}
+const otherWorkspace = project('other-doc-this-workspace', complete);
+write(join(otherWorkspace, '.doc-this-sdd/other.md'), '🟡 OTHER_WORKSPACE_SAMPLE_3311\n');
+const crossWorkspaceAppend = fire('PreToolUse', edits, 'write_file', {
+  Path: join(otherWorkspace, '.doc-this-sdd/other.md'), Content: 'Observed fact.\n', Append: true,
+});
+allowed('append to staged file outside session workspace is let through without reading', crossWorkspaceAppend);
+h.check('cross-workspace append never quotes outside staged file text',
+  !JSON.stringify(crossWorkspaceAppend).includes('OTHER_WORKSPACE_SAMPLE_3311'));
+write(join(edits, '.doc-this-sdd/oversized.md'), `🟡 OVERSIZED_SAMPLE_5511\n${'x'.repeat(MAX_APPEND_PROJECTION_BYTES)}`);
+const oversizedAppend = fire('PreToolUse', edits, 'write_file', {
+  Path: '.doc-this-sdd/oversized.md', Content: 'Observed fact.\n', Append: true,
+});
+allowed('append to staged file exceeding MAX_APPEND_PROJECTION_BYTES is let through', oversizedAppend);
+h.check('oversized append never quotes file text',
+  !JSON.stringify(oversizedAppend).includes('OVERSIZED_SAMPLE_5511'));
 if (process.getuid?.() !== 0 && process.platform !== 'win32') {
   const lockedFile = join(edits, '.doc-this-sdd/unreadable.md');
   write(lockedFile, '# Locked\n');
@@ -252,7 +320,70 @@ h.section('Inner time bound, malformed inputs, and bypass isolation');
   h.equal('stalled PreToolUse check answers allow when its inner time bound expires', JSON.stringify(stalled), '{"decision":"allow"}');
   h.check('stalled check returns promptly within inner deadline', Date.now() - started < 1000);
 }
+{
+  const started = Date.now();
+  const chained = await evaluateAgy({
+    hookEventName: 'PreToolUse',
+    conversationId: conv,
+    cwd: edits,
+    toolCall: {
+      id: 'c_shared_deadline',
+      name: 'invoke_subagent',
+      args: { TypeName: 'self', Role: 'Worker', Prompt: 'DOC_THIS_WORKER=doc-this-writer\nWrite.' },
+    },
+  }, 'PreToolUse', {
+    checkTimeoutMs: 1000,
+    deadline: Date.now() + 80,
+    dispatchChecks: [
+      () => new Promise((resolve) => setTimeout(() => resolve({ code: 0, output: {} }), 50)),
+      () => new Promise((resolve) => setTimeout(() => resolve({ code: 2, output: { hookSpecificOutput: { permissionDecisionReason: 'should have timed out' } } }), 200)),
+    ],
+  });
+  h.equal('shared deadline bounds cumulative async checks to allow', JSON.stringify(chained), '{"decision":"allow"}');
+  h.check('shared deadline returns promptly', Date.now() - started < 500);
+}
+{
+  let called = false;
+  const expired = await evaluateAgy({
+    hookEventName: 'PreToolUse',
+    conversationId: conv,
+    cwd: edits,
+    toolCall: { id: 'c_expired', name: 'write_file', args: { Path: '.doc-this-sdd/plain.md', Content: '🟡', Append: true } },
+  }, 'PreToolUse', {
+    deadline: Date.now() - 1,
+    describeCheck: () => { called = true; return { code: 2, output: {} }; },
+  });
+  h.equal('already-expired deadline allows immediately', JSON.stringify(expired), '{"decision":"allow"}');
+  h.check('already-expired deadline skips check execution', !called);
+}
 const preCmd = registeredAgyCommand(PLUGIN, 'doc-this', 'PreToolUse', 'write_file');
+{
+  const started = Date.now();
+  const openStdinOutcome = await new Promise((resolve) => {
+    const child = spawn(process.execPath, [preCmd.script, ...preCmd.args], {
+      cwd: PLUGIN,
+      env: { ...process.env, ...env },
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    let stdout = '';
+    let killedBySafety = false;
+    child.stdout.on('data', (chunk) => { stdout += chunk.toString('utf8'); });
+    const safety = setTimeout(() => {
+      killedBySafety = true;
+      child.kill('SIGKILL');
+    }, 6000);
+    child.on('close', (code) => {
+      clearTimeout(safety);
+      child.stdin.destroy();
+      resolve({ code, stdout, killedBySafety, elapsed: Date.now() - started });
+    });
+    child.stdin.write('{"hookEventName":"PreToolUse"');
+  });
+  h.check('registered PreToolUse hook exits without waiting for stdin EOF', !openStdinOutcome.killedBySafety, JSON.stringify(openStdinOutcome));
+  h.equal('open-stdin timeout exits 0', openStdinOutcome.code, 0);
+  h.equal('open-stdin timeout prints decision allow', openStdinOutcome.stdout.trim(), '{"decision":"allow"}');
+  h.check('open-stdin timeout finishes before host timeout', openStdinOutcome.elapsed < 5000, `${openStdinOutcome.elapsed}ms`);
+}
 for (const [label, raw] of [['empty stdin', ''], ['bad JSON', '{{'], ['JSON null', 'null']]) {
   const r = runNode(preCmd.script, { cwd: PLUGIN, env, args: preCmd.args, input: raw });
   h.equal(`PreToolUse fails open with decision allow on ${label}`, r.stdout.trim(), '{"decision":"allow"}');
