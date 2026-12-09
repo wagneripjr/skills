@@ -71,17 +71,23 @@ matching `DOC_THIS_WORKER=` assignment, return to the orchestrator (`$doc-this:d
 inline, even if state already exists. A marked worker reads its shared skill body directly; it does
 not recursively invoke its skill entry point.
 
-**Antigravity:** Antigravity has no `Skill` tool, so direct inline skill activation cannot be
-intercepted by a `Skill` `PreToolUse` hook. Instead, the parent orchestrator dispatches one worker
-at a time via `invoke_subagent` (`TypeName: "self"`, `Model: "inherit"`, and `DOC_THIS_WORKER=<worker>`
-as the first line of `Prompt`, following the same template above). Root `hooks.json` routes
+**Antigravity:** Antigravity's skill loader follows **Claude Code's** 14-skill exposure — it
+auto-discovers every `skills/*/SKILL.md` directory (4 public entry points `doc-this`,
+`doc-this-help`, `doc-this-promote`, `doc-this-viewer` plus the 10 workers) because
+`.antigravity-plugin/plugin.json`'s `skills` field only adds extra directories and cannot hide
+subdirectories of `skills/`. Its worker dispatch and hook enforcement follow **Codex**: Antigravity
+has no `Skill` tool, so direct inline skill activation cannot be intercepted by a `Skill`
+`PreToolUse` hook. Instead, the parent orchestrator dispatches one worker at a time via
+`invoke_subagent` (`TypeName: "self"`, `Model: "inherit"`, and `DOC_THIS_WORKER=<worker>` as the
+first line of `Prompt`, following the same template above). Root `hooks.json` routes
 `invoke_subagent`, `send_message`, `write_file`, and `edit_file` through `hooks/agy-hook-adapter.mjs`,
-which runs the same five dispatch/phase/checkpoint/coverage/artifact gates plus the describe-only
-and promote-warning gates in-process. `PostToolUse` on `invoke_subagent` records the spawned
-`conversationId` so `send_message` continuations (`Recipient`) keep the worker's identity and gates.
-Advisories from `PreToolUse` (such as promote warnings and legacy-run backfill hints) are queued and
-delivered through `PreInvocation` `injectSteps`. If subagents are unavailable, stop rather than
-running a gated worker inline.
+which shares `hooks/lib/worker-dispatch.mjs` with Codex and runs the same five
+dispatch/phase/checkpoint/coverage/artifact gates plus the describe-only and promote-warning gates
+in-process under an inner per-check time bound. `PostToolUse` on `invoke_subagent` records the
+spawned `conversationId` so `send_message` continuations (`Recipient`) keep the worker's identity
+and gates. Advisories from `PreToolUse` (such as promote warnings and legacy-run backfill hints) are
+queued and delivered through `PreInvocation` `injectSteps`. If subagents are unavailable, stop rather
+than running a gated worker inline.
 
 ## Questions, checkpoints, and completion
 

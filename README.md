@@ -80,15 +80,29 @@ agy plugin install ./plugins/doc-this
 agy plugin validate ./plugins/okf-maintain
 ```
 
-`agy` 1.5.27 does not support adding custom third-party `marketplace.json` catalogs (`agy plugin
-install <name>@wagner-skills-marketplace` fails with `unknown marketplace`, and `agy plugin
-validate <marketplace.json>` accepts only HTTPS `.zip` archive feeds with `sha256`). For
-workspace-scoped installation, place the plugin folder in `<workspace>/.agents/plugins/<name>/`
-(or reference a directory inside the workspace from `<workspace>/.agents/plugins.json`; paths
-outside the workspace are not loaded).
+What `agy` 1.5.27 accepts as a catalog: `agy plugin validate <marketplace.json>` accepts only an
+HTTPS archive feed where each plugin entry carries `name`, `version`, and
+`source: { type?: "archive", url: "https://...", sha256: "<64-hex>" }` (fetching each `.zip` over
+HTTPS to verify it), rejecting both Claude's path-string sources and Codex's `local` sources.
+`agy` 1.5.27 also has no CLI command to register a third-party marketplace (`agy plugin install
+<name>@wagner-skills-marketplace` fails with `unknown marketplace`). For workspace-scoped
+installation, place the plugin folder in `<workspace>/.agents/plugins/<name>/` (or reference a
+directory inside the workspace from `<workspace>/.agents/plugins.json`; paths outside the workspace
+are not loaded).
 
 Notes on Antigravity parity (verified on `agy` 1.5.27):
 
+- **Per-skill host exposure**:
+  - Solo plugins (`agent-cli`, `airflow-dags`, `human-cli`, `learning-capture`, `okf-maintain`,
+    `platform-sre-kubernetes`, `postmortem`, `prototype-spike`, `requirements-elicitation`) and
+    `farley-score` (`farley-score`, `farley-score-coach`): expose the same skills as Claude Code
+    and Codex, invoked as `/<skill>` (matching Claude Code's slash slot).
+  - `doc-this` (14 skills): skill discovery exposes all 14 `skills/*/SKILL.md` folders (matching
+    Claude Code, because `.antigravity-plugin/plugin.json` cannot restrict `skills/`), while
+    worker dispatch for the 10 workers (`doc-this-scout`, `doc-this-code-analyst`,
+    `doc-this-detective`, `doc-this-architect`, `doc-this-writer`, `doc-this-reviewer`,
+    `doc-this-tracer`, `doc-this-visor`, `doc-this-data-master`, `doc-this-design-system`) follows
+    Codex's subagent + `DOC_THIS_WORKER=` marker protocol via `invoke_subagent` / `send_message`.
 - **`okf-maintain` skill body cap**: `skills/okf-maintain/SKILL.md` has a 27,575-byte body, which
   exceeds Antigravity's 24,000-byte slash-load cap. Its `SessionStart` hook tells the session the
   installed path so it reads the full `SKILL.md` from disk with `read_file`.
@@ -98,6 +112,12 @@ Notes on Antigravity parity (verified on `agy` 1.5.27):
   measured worker requires `claude -p`). Direct inline `Skill`-tool interception also has no hook
   event in Antigravity; `doc-this`'s five dispatch/phase/checkpoint/coverage/artifact gates enforce
   worker dispatch on `invoke_subagent` and `send_message` with `DOC_THIS_WORKER=`.
+- **Fail-open behavior (measured on `agy` 1.5.27 at workspace scope; not measured at user or
+  organization scope)**: a `PreToolUse` hook process that exits non-zero, times out, or fails to
+  start fails open and lets the tool call run; a `PreToolUse` hook that exits `0` with `{}`
+  blocks the tool call. Inside `doc-this`'s carrier, each check runs under an inner time bound
+  (shorter than the 10s `hooks.json` timeout) and emits `{"decision":"allow"}` if a check times
+  out, fails, or cannot read input.
 
 ### Updates and removal
 
@@ -210,7 +230,7 @@ node tests/run-all.mjs
 # Local Claude plugin development (one directory per plugin):
 claude --plugin-dir ./plugins/doc-this --plugin-dir ./plugins/okf-maintain
 
-# Native host installation/loader smoke checks, isolated from user settings:
+# Claude Code and Codex native installation/loader smoke checks (does not drive Antigravity):
 node scripts/verify-native-hosts.mjs
 ```
 
@@ -259,9 +279,10 @@ The enclosing sandbox may prevent the untrusted control's file write; the verifi
 and checks that native patch execution was reached. Claude skills/hooks are verified by its
 native component loader and the direct hook suites; a logged-in Claude model-loop check remains
 outside this account-free verifier.
-Shared transport code is authored in `scripts/lib/codex-tools.mjs` and `scripts/lib/agy-tools.mjs`;
-run `node scripts/sync-host-adapters.mjs` after editing either one. Each plugin ships its own copy
-so an installation never reaches outside its plugin root; the default suite rejects drift.
+Shared transport code is authored in `scripts/lib/codex-tools.mjs`, `scripts/lib/agy-tools.mjs`,
+and `scripts/lib/agy-envelope.mjs`; run `node scripts/sync-host-adapters.mjs` after editing any of
+them. Each plugin ships its own copy so an installation never reaches outside its plugin root; the
+default suite rejects drift.
 
 ### Skill quality review (optional)
 

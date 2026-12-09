@@ -80,7 +80,7 @@ Publishing to Tessl happens automatically on push to `master` and needs a mainta
 
 1. `plugins/<plugin>/skills/<name>/SKILL.md` with YAML frontmatter: `name` (must equal the
    directory name), `description`, `license`. A new standalone skill is a new plugin root, with
-   the three manifests and a `.tesslignore` beside them. Register it in both host marketplaces.
+   the four manifests and a `.tesslignore` beside them. Register it in both host marketplaces.
 2. **Description**: third person, listing every trigger condition explicitly. **Hard limit 1024
    characters** — past it, review tooling aborts before it evaluates anything.
 3. **Body**: imperative ("Log to…", not "You should log to…"), 1,500–2,000 words. Push detail into
@@ -109,16 +109,16 @@ Two conventions that surprise people:
 ```bash
 node tests/run-all.mjs                    # every suite; the one command CI runs
 node tests/test-publication-safety.mjs    # repo-wide scan for credential-shaped material
-node scripts/verify-native-hosts.mjs      # optional local check; requires both native CLIs
+node scripts/verify-native-hosts.mjs      # optional local check; Claude Code and Codex CLIs only
 ```
 
 A suite that cannot run its prerequisites exits **77**, and the runner reports INCOMPLETE with a
 non-zero status. That is deliberate: a suite that asserted nothing is not a pass.
 
-When changing the shared Codex or Antigravity transport, edit `scripts/lib/codex-tools.mjs` or
-`scripts/lib/agy-tools.mjs` and run `node scripts/sync-host-adapters.mjs`. The installed copies are
-checked for drift. Hook handlers call shared evaluators in-process; runtime hooks may spawn only
-Git, with an argument array.
+When changing the shared Codex or Antigravity transport, edit `scripts/lib/codex-tools.mjs`,
+`scripts/lib/agy-tools.mjs`, or `scripts/lib/agy-envelope.mjs` and run
+`node scripts/sync-host-adapters.mjs`. The installed copies are checked for drift. Hook handlers
+call shared evaluators in-process; runtime hooks may spawn only Git, with an argument array.
 
 If you add a check that asserts the *absence* of something, prove it in both directions — it must
 flag a planted canary and must not flag benign text. An absence check that silently reads nothing

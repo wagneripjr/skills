@@ -696,45 +696,65 @@ records successful worker identities and checks continuations, normalizes every 
 Removed lines are not new content. OKF regeneration resolves the repository from each edited
 file, including move source and destination, rather than the session working directory.
 
-Author transport normalization in `scripts/lib/codex-tools.mjs` and `scripts/lib/agy-tools.mjs`;
-distribute identical copies with `node scripts/sync-host-adapters.mjs`. Installed plugins import
-only their own payload. The tests reject drift, preserve Claude contracts, and exercise Codex and
-Antigravity dispatch, edits/patches, regeneration, and command nudges.
+Author transport normalization in `scripts/lib/codex-tools.mjs`, `scripts/lib/agy-tools.mjs`, and
+`scripts/lib/agy-envelope.mjs`; distribute identical copies with `node scripts/sync-host-adapters.mjs`.
+Installed plugins import only their own payload. The tests reject drift, preserve Claude contracts,
+and exercise Codex and Antigravity dispatch, edits/patches, regeneration, and command nudges.
 
 **Antigravity carriers (measured on `agy` 1.5.27):** Every plugin carries
 `.antigravity-plugin/plugin.json` conforming to `https://antigravity.google/schemas/v1/plugin.json`
 so `agy plugin validate ./plugins/<name>` passes with zero errors without converting the Claude
-manifest. The three hook-bearing plugins ship root `hooks.json` files (Antigravity ignores
-`hooks/hooks.json` for native plugins):
+manifest. Skill exposure per plugin: all 9 solo plugins (`agent-cli`, `airflow-dags`, `human-cli`,
+`learning-capture`, `okf-maintain`, `platform-sre-kubernetes`, `postmortem`, `prototype-spike`,
+`requirements-elicitation`) and `farley-score` (`farley-score`, `farley-score-coach`) expose the
+same skills as Claude Code and Codex (`/<skill>` slash slot); `doc-this` exposes all 14
+`skills/*/SKILL.md` folders (matching Claude Code, since `.antigravity-plugin/plugin.json` cannot
+restrict `skills/`), while its 10 workers (`doc-this-scout`, `doc-this-code-analyst`,
+`doc-this-detective`, `doc-this-architect`, `doc-this-writer`, `doc-this-reviewer`,
+`doc-this-tracer`, `doc-this-visor`, `doc-this-data-master`, `doc-this-design-system`) follow
+Codex's subagent + `DOC_THIS_WORKER=` marker dispatch protocol. The three hook-bearing plugins ship
+root `hooks.json` files (Antigravity ignores `hooks/hooks.json` for native plugins):
 
 - **`okf-maintain`**: `hooks/agy-index-regen.mjs` runs `regenerateFile` from `okf-index-regen.mjs`
   on `PostToolUse` (`write_file|edit_file`, skipping failed tool calls where `error` is non-empty)
   and emits a `SessionStart` `injectSteps` notice naming `skills/okf-maintain/SKILL.md` (27,575-byte
   body > Antigravity's 24,000-byte loader cap) so the session reads the full skill from disk.
-- **`doc-this`**: `hooks/agy-hook-adapter.mjs` runs the five dispatch/phase/checkpoint/coverage/artifact
-  evaluators on `PreToolUse` (`invoke_subagent|send_message`, tracking spawned `conversationId` in
-  `PostToolUse` on `invoke_subagent`) and runs `describe-only-gate` and `promote-warning` on
-  `PreToolUse` (`write_file|edit_file`). Every allow/error/malformed-stdin path returns
-  `{"decision":"allow"}` because `agy` 1.5.27 still blocks a `PreToolUse` hook that exits 0 with
-  `{}`. Advisories are queued per conversation and delivered on `PreInvocation` via `injectSteps`.
-  **Not carried:** `doc-this-lsp-budget.mjs` and `doc-this-lsp-timing.mjs` (Antigravity has no
-  built-in `LSP` tool with `{ operation, filePath }` fields). Antigravity also has no `Skill` tool,
-  so inline skill activation cannot be intercepted by a `Skill` `PreToolUse` hook.
-- **`learning-capture`**: `hooks/agy-hook.mjs` + `scripts/adapters/agy-hook.mjs` (registered in
-  `docs/BOUNDARIES.md`) run `failureNotice` on `SessionStart`, `faultNudge` on `PostToolUse`
-  (`run_command`, parsing `result`'s `Command exited with code N.` header and `rootConversationId`
-  subagent signal; background/missing/conflicting outcomes stay unobserved, never marked as
-  success), and deliver queued nudges on `PreInvocation`. **Not carried:** `capture-on-stop.mjs`
-  (Antigravity writes its own step-based `transcript.jsonl` schema and the measured stop worker
-  requires `claude -p`).
-- **Catalog limitation in `agy` 1.5.27:** `agy plugin validate <marketplace.json>` accepts only
-  HTTPS `.zip` archive feeds with `sha256` (rejecting both Claude's path-string sources and Codex's
-  `local` sources), and `agy plugin install <name>@<marketplace>` rejects unregistered custom
-  marketplaces (`unknown marketplace`). Plugins install individually from a checkout
-  (`agy plugin install ./plugins/<name>`) or at workspace scope under `<workspace>/.agents/plugins/<name>/`.
+- **`doc-this`**: `hooks/agy-hook-adapter.mjs` shares `hooks/lib/worker-dispatch.mjs` with
+  `codex-hook-adapter.mjs` (one copy of worker names, marker rule, registry, and check order). It
+  runs the five dispatch/phase/checkpoint/coverage/artifact evaluators on `PreToolUse`
+  (`invoke_subagent|send_message`, allowing when no session folder is present and tracking spawned
+  `conversationId` in `PostToolUse` on `invoke_subagent`) and runs `describe-only-gate` and
+  `promote-warning` on `PreToolUse` (`write_file|edit_file`, projecting `Append: true` against the
+  existing file or letting through when unreadable). Each check runs under an inner time bound (2s
+  per check, 7s total < 10s `hooks.json` timeout); every allow/timeout/error/malformed-stdin path
+  returns `{"decision":"allow"}`. Measured on `agy` 1.5.27 at workspace scope (not measured at user
+  or organization scope): a `PreToolUse` hook process that exits non-zero, exceeds its timeout, or
+  fails to start fails open and lets the tool call run, whereas exiting `0` with `{}` blocks the
+  tool call. Advisories are queued per conversation and delivered on `PreInvocation` via
+  `injectSteps`. **Not carried:** `doc-this-lsp-budget.mjs` and `doc-this-lsp-timing.mjs`
+  (Antigravity has no built-in `LSP` tool with `{ operation, filePath }` fields). Antigravity also
+  has no `Skill` tool, so inline skill activation cannot be intercepted by a `Skill` `PreToolUse` hook.
+- **`learning-capture`**: `hooks/agy-hook.mjs` + `scripts/adapters/agy-hook.mjs` +
+  `scripts/adapters/agy-envelope.mjs` (registered in `docs/BOUNDARIES.md`) run `failureNotice` on
+  `SessionStart`, `faultNudge` (with `includeCommand: false` so command text is never persisted
+  between hook calls) on `PostToolUse` (`run_command`, parsing `result`'s
+  `Command exited with code N.` header, verifying truncated artifact paths via `realpathSync`, and
+  using `rootConversationId` for subagent silence; background/missing/conflicting outcomes stay
+  unobserved, never marked as success), and deliver queued nudges on `PreInvocation`. **Not
+  carried:** `capture-on-stop.mjs` (Antigravity writes its own step-based `transcript.jsonl` schema
+  and the measured stop worker requires `claude -p`).
+- **What `agy` 1.5.27 accepts as a catalog:** `agy plugin validate <marketplace.json>` accepts only
+  an HTTPS `.zip` archive feed where each plugin carries `name`, `version`, and
+  `source: { type?: "archive", url: "https://...", sha256: "<64-hex>" }` (fetching each archive
+  over HTTPS), rejecting both Claude's path-string sources and Codex's `local` sources; `agy`
+  1.5.27 has no CLI command to register a third-party marketplace (`unknown marketplace`). Plugins
+  install individually from a checkout (`agy plugin install ./plugins/<name>`) or at workspace
+  scope under `<workspace>/.agents/plugins/<name>/`.
 
-Run `node scripts/verify-native-hosts.mjs` separately for native CLI installation and loader
-checks. Hook trust is a host prerequisite; do not persist trust bypasses in user configuration.
+Run `node scripts/verify-native-hosts.mjs` separately for **Claude Code and Codex** CLI
+installation and loader checks (it does not drive Antigravity; Antigravity is verified via
+`agy plugin validate`, the `tests/test-agy-*.mjs` suites, and scratch-repo workspace runs). Hook
+trust is a host prerequisite; do not persist trust bypasses in user configuration.
 
 Tessl's generic hook dispatcher can translate Codex blocking output, but preserves raw patch and
 worker payloads (verified with Tessl 0.109.0). Its `nativeHooks` manages installation wiring; it
