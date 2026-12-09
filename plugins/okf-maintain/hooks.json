@@ -1,0 +1,23 @@
+{
+  "okf-maintain": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node ./hooks/agy-index-regen.mjs SessionStart",
+        "timeout": 10
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "write_file|edit_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./hooks/agy-index-regen.mjs PostToolUse",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -9,18 +9,24 @@ if (process.argv.includes('--version')) {
   process.stdout.write(`${manifest.metadata.version}\n`);
   process.exit(0);
 }
-const source = readFileSync(join(root, 'scripts/lib/codex-tools.mjs'), 'utf8');
 const check = process.argv.includes('--check');
-for (const plugin of ['doc-this', 'okf-maintain']) {
-  const target = join(root, 'plugins', plugin, 'hooks/lib/codex-tools.mjs');
-  let actual;
-  try { actual = readFileSync(target, 'utf8'); } catch {}
-  if (actual === source) continue;
-  if (check) {
-    process.stderr.write(`Host adapter copy differs: ${target}\n`);
-    process.exitCode = 1;
-  } else {
-    mkdirSync(dirname(target), { recursive: true });
-    writeFileSync(target, source);
+const adapters = [
+  ['scripts/lib/codex-tools.mjs', ['doc-this', 'okf-maintain'], 'hooks/lib/codex-tools.mjs'],
+  ['scripts/lib/agy-tools.mjs', ['doc-this', 'okf-maintain'], 'hooks/lib/agy-tools.mjs'],
+];
+for (const [sourceRel, plugins, targetRel] of adapters) {
+  const source = readFileSync(join(root, sourceRel), 'utf8');
+  for (const plugin of plugins) {
+    const target = join(root, 'plugins', plugin, targetRel);
+    let actual;
+    try { actual = readFileSync(target, 'utf8'); } catch {}
+    if (actual === source) continue;
+    if (check) {
+      process.stderr.write(`Host adapter copy differs: ${target}\n`);
+      process.exitCode = 1;
+    } else {
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, source);
+    }
   }
 }
