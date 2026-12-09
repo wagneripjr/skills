@@ -14,7 +14,10 @@ const entries = [
   ['doc-this/skills/doc-this-viewer/scripts/launch.mjs', '--help', /doc-this-viewer launcher/],
   ['doc-this/hooks/doc-this-dispatch-gate.mjs', '--version', /^\d+\.\d+\.\d+\s*$/],
   ['doc-this/hooks/codex-hook-adapter.mjs', '--version', /^\d+\.\d+\.\d+\s*$/],
+  ['doc-this/hooks/agy-hook-adapter.mjs', '--version', /^\d+\.\d+\.\d+\s*$/],
   ['okf-maintain/hooks/codex-index-regen.mjs', '--version', /^\d+\.\d+\.\d+\s*$/],
+  ['okf-maintain/hooks/agy-index-regen.mjs', '--version', /^\d+\.\d+\.\d+\s*$/],
+  ['learning-capture/hooks/agy-hook.mjs', '--version', /^\d+\.\d+\.\d+\s*$/],
 ];
 for (const [path, flag, output] of entries) {
   const result = runNode(join(installed, path), { args: [flag], cwd: temporary });

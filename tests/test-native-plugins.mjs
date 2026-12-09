@@ -26,11 +26,16 @@ for (const entry of claude.plugins) {
   h.equal(`${entry.name} source is shared`, native?.source?.path, entry.source);
   h.check(`${entry.name} source stays inside repository`, contained(root, native?.source?.path));
   h.equal(`${entry.name} catalog version`, entry.version, version);
-  for (const host of ['claude', 'codex', 'tessl']) {
+  for (const host of ['claude', 'codex', 'tessl', 'antigravity']) {
     const manifest = json(`${entry.source}/.${host}-plugin/plugin.json`);
     h.equal(`${entry.name} ${host} identity`, host === 'tessl' ? manifest.name.split('/').at(-1) : manifest.name, entry.name);
     h.equal(`${entry.name} ${host} version`, manifest.version, version);
   }
+  const claudeManifest = json(`${entry.source}/.claude-plugin/plugin.json`);
+  const agyManifest = json(`${entry.source}/.antigravity-plugin/plugin.json`);
+  h.equal(`${entry.name} antigravity schema`, agyManifest.$schema, 'https://antigravity.google/schemas/v1/plugin.json');
+  h.equal(`${entry.name} antigravity description matches Claude`, agyManifest.description, claudeManifest.description);
+  h.equal(`${entry.name} antigravity license matches Claude`, agyManifest.license, claudeManifest.license);
   const manifest = json(`${entry.source}/.codex-plugin/plugin.json`);
   const skills = { 'doc-this': ['doc-this', 'doc-this-help', 'doc-this-promote', 'doc-this-viewer'], 'farley-score': ['farley-score', 'farley-score-coach'] }[entry.name] ?? [entry.name];
   h.equal(`${entry.name} exposes only public skills`, JSON.stringify(manifest.skills), JSON.stringify(skills.map(name => `./skills/${name}`)));
@@ -40,6 +45,30 @@ for (const entry of claude.plugins) {
     h.equal(`${entry.name} selects native hook adapter`, manifest.hooks, './hooks/codex-hooks.json');
     h.check(`${entry.name} native hooks exist`, existsSync(join(base, manifest.hooks)));
     h.check(`${entry.name} Claude hooks remain available`, existsSync(join(base, 'hooks/hooks.json')));
+    h.check(`${entry.name} Antigravity root hooks.json exists`, existsSync(join(base, 'hooks.json')));
+    const agyHooks = json(`${entry.source}/hooks.json`);
+    const group = agyHooks[entry.name];
+    h.check(`${entry.name} Antigravity hooks.json defines its named hook group`, Boolean(group && typeof group === 'object'));
+    const commands = Object.values(group ?? {}).flatMap((items) =>
+      Array.isArray(items) ? items.flatMap((item) => (Array.isArray(item?.hooks) ? item.hooks : [item])) : [],
+    ).map((hook) => String(hook?.command ?? ''));
+    h.check(`${entry.name} Antigravity hooks.json registers at least one relative Node script`, commands.length > 0 && commands.every((cmd) => {
+      const match = /^node (\.\/hooks\/[\w.-]+\.mjs)\b/.exec(cmd);
+      return Boolean(match && existsSync(join(base, match[1])));
+    }), commands.join(' | '));
+  } else {
+    h.check(`${entry.name} has no unexpected Antigravity hooks.json`, !existsSync(join(base, 'hooks.json')));
+  }
+  const skillDirs = readdirSync(join(base, 'skills')).filter((name) => existsSync(join(base, 'skills', name, 'SKILL.md')));
+  for (const skillName of skillDirs) {
+    const raw = readFileSync(join(base, 'skills', skillName, 'SKILL.md'), 'utf8');
+    const fm = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/.exec(raw);
+    const bodyBytes = Buffer.byteLength((fm ? raw.slice(fm[0].length) : raw).trim(), 'utf8');
+    if (bodyBytes > 24000) {
+      const agyHooks = existsSync(join(base, 'hooks.json')) ? json(`${entry.source}/hooks.json`) : {};
+      h.check(`${entry.name}/${skillName} exceeds 24000-byte loader cap and registers an Antigravity SessionStart notice`,
+        Array.isArray(agyHooks[entry.name]?.SessionStart) && agyHooks[entry.name].SessionStart.length > 0);
+    }
   }
 }
 h.equal('doc-this retains all fourteen skill payloads', readdirSync(join(root, 'plugins/doc-this/skills')).filter(name => existsSync(join(root, 'plugins/doc-this/skills', name, 'SKILL.md'))).length, 14);
