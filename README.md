@@ -2,19 +2,22 @@
 
 A marketplace of **eleven plugins** — ten standalone engineering tools you install one at a
 time, and a reverse-engineering pipeline that turns a legacy codebase into traceable, ATDD-ready
-specifications. Each plugin supports **Claude Code and Codex natively**, using the same skill
-instructions and enforcement logic. Neither host requires Tessl or the maintainer's configuration.
+specifications. Each plugin supports **Claude Code, Codex, and Antigravity natively**, using the
+same skill instructions and enforcement logic. None of the hosts require Tessl or the maintainer's
+configuration.
 
 Each plugin is a root under [`plugins/`](plugins), the layout Tessl documents for a repository
 holding more than one:
 
 ```
 plugins/<name>/
-├─ .tessl-plugin/plugin.json     # Tessl registry manifest
-├─ .claude-plugin/plugin.json    # Claude Code manifest
-├─ .codex-plugin/plugin.json     # Codex manifest and public skill selection
+├─ .tessl-plugin/plugin.json         # Tessl registry manifest
+├─ .claude-plugin/plugin.json        # Claude Code manifest
+├─ .codex-plugin/plugin.json         # Codex manifest and public skill selection
+├─ .antigravity-plugin/plugin.json   # Antigravity manifest
+├─ hooks.json                        # Antigravity root hooks (when the plugin has hooks)
 ├─ skills/<name>/SKILL.md
-├─ evals/                        # scenarios, when the skill has them
+├─ evals/                            # scenarios, when the skill has them
 └─ .tesslignore
 ```
 
@@ -57,6 +60,43 @@ support for discovery runs; the pipeline does not silently run workers inline wh
 Host hook trust and Node availability are prerequisites for mechanical enforcement. Review hooks
 again after an update when their commands change. The CLI verification baseline is Codex 0.154.0
 and Claude Code 2.1.273; run the host smoke check below against other versions.
+
+### Antigravity (`agy` 1.5.27)
+
+Every plugin ships `.antigravity-plugin/plugin.json` and, for the three plugins with hooks
+(`doc-this`, `learning-capture`, `okf-maintain`), a root `hooks.json` so Antigravity loads them
+natively without converting the Claude Code manifest.
+
+Install a plugin at user scope from a local checkout or GitHub subpath, or register selected
+plugins at workspace scope via `.agents/plugins.json`:
+
+```bash
+# User scope from a local checkout (one plugin at a time)
+agy plugin install ./plugins/postmortem
+agy plugin install ./plugins/okf-maintain
+agy plugin install ./plugins/doc-this
+
+# Or validate each plugin locally
+agy plugin validate ./plugins/okf-maintain
+```
+
+`agy` 1.5.27 does not support adding custom third-party `marketplace.json` catalogs (`agy plugin
+install <name>@wagner-skills-marketplace` fails with `unknown marketplace`, and `agy plugin
+validate <marketplace.json>` accepts only HTTPS `.zip` archive feeds with `sha256`). For
+workspace-scoped installation from a checkout, declare `entries` with `include_only` in
+`<workspace>/.agents/plugins.json` or copy the plugin folder into `<workspace>/.agents/plugins/`.
+
+Notes on Antigravity parity (verified on `agy` 1.5.27):
+
+- **`okf-maintain` skill body cap**: `skills/okf-maintain/SKILL.md` has a 27,575-byte body, which
+  exceeds Antigravity's 24,000-byte slash-load cap. Its `SessionStart` hook tells the session the
+  installed path so it reads the full `SKILL.md` from disk with `read_file`.
+- **Non-carried hooks**: `doc-this-lsp-budget.mjs` and `doc-this-lsp-timing.mjs` (Antigravity has
+  no built-in `LSP` tool with `{ operation, filePath }` fields), and `learning-capture`'s
+  `capture-on-stop.mjs` (Antigravity writes its own step-based `transcript.jsonl` schema and the
+  measured worker requires `claude -p`). Direct inline `Skill`-tool interception also has no hook
+  event in Antigravity; `doc-this`'s five dispatch/phase/checkpoint/coverage/artifact gates enforce
+  worker dispatch on `invoke_subagent` and `send_message` with `DOC_THIS_WORKER=`.
 
 ### Updates and removal
 
@@ -218,9 +258,9 @@ The enclosing sandbox may prevent the untrusted control's file write; the verifi
 and checks that native patch execution was reached. Claude skills/hooks are verified by its
 native component loader and the direct hook suites; a logged-in Claude model-loop check remains
 outside this account-free verifier.
-Shared transport code is authored in `scripts/lib/codex-tools.mjs`; run
-`node scripts/sync-host-adapters.mjs` after editing it. Each plugin ships its own copy so an
-installation never reaches outside its plugin root; the default suite rejects drift.
+Shared transport code is authored in `scripts/lib/codex-tools.mjs` and `scripts/lib/agy-tools.mjs`;
+run `node scripts/sync-host-adapters.mjs` after editing either one. Each plugin ships its own copy
+so an installation never reaches outside its plugin root; the default suite rejects drift.
 
 ### Skill quality review (optional)
 

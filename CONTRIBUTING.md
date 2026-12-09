@@ -29,11 +29,13 @@ more than one:
 
 ```
 plugins/<name>/
-├─ .tessl-plugin/plugin.json     # Tessl registry manifest
-├─ .claude-plugin/plugin.json    # Claude Code manifest
-├─ .codex-plugin/plugin.json     # Codex manifest
+├─ .tessl-plugin/plugin.json         # Tessl registry manifest
+├─ .claude-plugin/plugin.json        # Claude Code manifest
+├─ .codex-plugin/plugin.json         # Codex manifest
+├─ .antigravity-plugin/plugin.json   # Antigravity manifest
+├─ hooks.json                        # Antigravity root hooks (when the plugin has hooks)
 ├─ skills/<name>/SKILL.md
-├─ evals/                        # scenarios, when the skill has them
+├─ evals/                            # scenarios, when the skill has them
 └─ .tesslignore
 ```
 
@@ -57,11 +59,12 @@ is no hook automation — every field is edited by hand.
 | `feat!:` / `BREAKING CHANGE:` | major |
 | `docs:`, `chore:`, `ci:`, `test:` | none |
 
-A change to one plugin touches four fields, all carrying the **same** number:
+A change to one plugin touches five fields, all carrying the **same** number:
 
 - `plugins/<name>/.claude-plugin/plugin.json` → `.version`
 - `plugins/<name>/.tessl-plugin/plugin.json` → `.version`
 - `plugins/<name>/.codex-plugin/plugin.json` → `.version`
+- `plugins/<name>/.antigravity-plugin/plugin.json` → `.version`
 - `.claude-plugin/marketplace.json` → that plugin's `.plugins[*].version`
 
 `tests/test-tessl-publish.mjs` fails the build if the two manifests drift, and
@@ -112,9 +115,10 @@ node scripts/verify-native-hosts.mjs      # optional local check; requires both 
 A suite that cannot run its prerequisites exits **77**, and the runner reports INCOMPLETE with a
 non-zero status. That is deliberate: a suite that asserted nothing is not a pass.
 
-When changing the shared Codex transport, edit `scripts/lib/codex-tools.mjs` and run
-`node scripts/sync-host-adapters.mjs`. The installed copies are checked for drift. Hook handlers
-call shared evaluators in-process; runtime hooks may spawn only Git, with an argument array.
+When changing the shared Codex or Antigravity transport, edit `scripts/lib/codex-tools.mjs` or
+`scripts/lib/agy-tools.mjs` and run `node scripts/sync-host-adapters.mjs`. The installed copies are
+checked for drift. Hook handlers call shared evaluators in-process; runtime hooks may spawn only
+Git, with an argument array.
 
 If you add a check that asserts the *absence* of something, prove it in both directions — it must
 flag a planted canary and must not flag benign text. An absence check that silently reads nothing

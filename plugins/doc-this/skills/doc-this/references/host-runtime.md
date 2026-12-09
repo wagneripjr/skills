@@ -1,7 +1,7 @@
-# Host runtime — Claude Code and Codex
+# Host runtime — Claude Code, Codex, and Antigravity
 
 Read this before running any Doc-This entry point or worker. The same skill bodies, checkpoints,
-describe-only pact, and scripts apply in both hosts; this reference defines their invocation.
+describe-only pact, and scripts apply on every host; this reference defines their invocation.
 
 ## Installed paths and tools
 
@@ -13,19 +13,21 @@ relative to its project root. Run bundled `.mjs` files with `node` from that pro
 Write authored artifacts through the native edit/patch tools so edit hooks receive their paths
 and content; use terminal execution for the bundled scripts and analysis commands.
 
-| Capability | Claude Code | Codex |
-|---|---|---|
-| Public invocation | Existing `/doc-this`, `/doc-this-promote`, `/doc-this-help`, `/doc-this-viewer` | `$doc-this:doc-this`, `$doc-this:doc-this-promote`, `$doc-this:doc-this-help`, `$doc-this:doc-this-viewer` |
-| Read, search, edit, execute | Read/Grep/Glob/Edit/Write/Bash | Available native file/search tools, `apply_patch`, and terminal execution |
-| LSP discovery | `ToolSearch("select:LSP")` | Discover an available LSP tool through the host's tool catalog; use its actual schema |
-| Questions | Existing interactive flow | The parent uses the available question tool or asks in the conversation and waits |
-| Installed version | `<plugin-root>/.claude-plugin/plugin.json` | `<plugin-root>/.codex-plugin/plugin.json` |
+| Capability | Claude Code | Codex | Antigravity |
+|---|---|---|---|
+| Public invocation | Existing `/doc-this`, `/doc-this-promote`, `/doc-this-help`, `/doc-this-viewer` | `$doc-this:doc-this`, `$doc-this:doc-this-promote`, `$doc-this:doc-this-help`, `$doc-this:doc-this-viewer` | `/doc-this`, `/doc-this-promote`, `/doc-this-help`, `/doc-this-viewer` |
+| Read, search, edit, execute | Read/Grep/Glob/Edit/Write/Bash | Available native file/search tools, `apply_patch`, and terminal execution | `read_file`, `write_file`, `edit_file`, `run_command` |
+| LSP discovery | `ToolSearch("select:LSP")` | Discover an available LSP tool through the host's tool catalog; use its actual schema | No built-in `LSP` tool; use an installed MCP navigation server if available or fall back to direct reading |
+| Questions | Existing interactive flow | The parent uses the available question tool or asks in the conversation and waits | `ask_question`, or ask in the conversation and wait |
+| Installed version | `<plugin-root>/.claude-plugin/plugin.json` | `<plugin-root>/.codex-plugin/plugin.json` | `<plugin-root>/.antigravity-plugin/plugin.json` |
 
 Missing LSP follows the existing UA/direct-reading fallback. Missing optional `agy` follows the
 Reviewer's skip behavior. Neither private configuration nor a personal agent registry is required.
 Automatic LSP budgets and timing require a mapped `LSP` event with the supported operation/path
-fields. If an available navigation tool uses a different name or schema, apply the same limits
-from [lsp-structural-extraction.md](lsp-structural-extraction.md) manually; do not claim its calls
+fields. Under Antigravity (`agy` 1.5.27), `doc-this-lsp-budget.mjs` and `doc-this-lsp-timing.mjs`
+are **not carried** because Antigravity has no built-in `LSP` tool with those fields. If an
+available navigation tool uses a different name or schema, apply the same limits from
+[lsp-structural-extraction.md](lsp-structural-extraction.md) manually; do not claim its calls
 were hook-enforced or invent a tool mapping.
 When quoting a runbook prompt in Codex, use the fully qualified public invocations in the table;
 short `$` skill names do not resolve for plugin skills. For an optional worker, invoke
@@ -63,10 +65,23 @@ Wait for that worker before dispatching another pipeline role; readers below are
 optional parallel work. If native subagents are unavailable, report that Doc-This requires
 them on Codex and stop dispatching. Do not replace a gated worker with inline execution.
 
-**Direct Codex worker invocation:** when a worker skill is loaded without the matching
-`DOC_THIS_WORKER=` assignment, return to `$doc-this:doc-this` with the requested role for resume/debug.
-Do not execute the worker body inline, even if state already exists. A marked worker reads
-its shared skill body directly; it does not recursively invoke its skill entry point.
+**Direct Codex or Antigravity worker invocation:** when a worker skill is loaded without the
+matching `DOC_THIS_WORKER=` assignment, return to the orchestrator (`$doc-this:doc-this` in Codex,
+`/doc-this` in Antigravity) with the requested role for resume/debug. Do not execute the worker body
+inline, even if state already exists. A marked worker reads its shared skill body directly; it does
+not recursively invoke its skill entry point.
+
+**Antigravity:** Antigravity has no `Skill` tool, so direct inline skill activation cannot be
+intercepted by a `Skill` `PreToolUse` hook. Instead, the parent orchestrator dispatches one worker
+at a time via `invoke_subagent` (`TypeName: "self"`, `Model: "inherit"`, and `DOC_THIS_WORKER=<worker>`
+as the first line of `Prompt`, following the same template above). Root `hooks.json` routes
+`invoke_subagent`, `send_message`, `write_file`, and `edit_file` through `hooks/agy-hook-adapter.mjs`,
+which runs the same five dispatch/phase/checkpoint/coverage/artifact gates plus the describe-only
+and promote-warning gates in-process. `PostToolUse` on `invoke_subagent` records the spawned
+`conversationId` so `send_message` continuations (`Recipient`) keep the worker's identity and gates.
+Advisories from `PreToolUse` (such as promote warnings and legacy-run backfill hints) are queued and
+delivered through `PreInvocation` `injectSteps`. If subagents are unavailable, stop rather than
+running a gated worker inline.
 
 ## Questions, checkpoints, and completion
 
@@ -79,17 +94,18 @@ and return one of these statuses with the files produced and the next actionable
 - `failed`: return the failed operation, its reason, and any safely completed progress; do not
   mark the assignment complete or invent missing output.
 
-In Codex, every instruction inside a worker to ask, wait for CONTINUE, obtain overwrite consent,
-or offer a pause means return `needs_input` to the parent. The parent saves completed progress,
-asks the user, waits for an answer, and sends that answer to the same worker with its identity
-marker. Existing authorization still applies; do not ask again for an already answered decision.
+In Codex and Antigravity, every instruction inside a worker to ask, wait for CONTINUE, obtain
+overwrite consent, or offer a pause means return `needs_input` to the parent. The parent saves
+completed progress, asks the user, waits for an answer, and sends that answer to the same worker with
+its identity marker (`send_message` with `Recipient` in Antigravity). Existing authorization still
+applies; do not ask again for an already answered decision.
 If the worker is no longer available, spawn a replacement of the same role using persisted
 progress and the answer. Never run two copies of the same phase concurrently.
 Keep the worker available across `needs_input` and `checkpoint` returns. After verifying
-`complete`, release its thread before dispatching the next role: v1 uses `close_agent` with
-the worker id; v2 uses its available close/cleanup operation, if exposed. Close an abandoned
-worker before replacing it. Check the actual schema and available capacity; do not invent a
-cleanup tool or exceed the host's thread limit.
+`complete`, release its thread before dispatching the next role: Codex v1 uses `close_agent` with
+the worker id; v2 uses its available close/cleanup operation, if exposed; Antigravity uses
+`manage_subagents` with `Action: "kill"`. Close an abandoned worker before replacing it. Check the
+actual schema and available capacity; do not invent a cleanup tool or exceed the host's thread limit.
 
 A checkpoint, pending question, or failure is not phase completion. On failure, the parent
 retains the current phase and reports or resolves the failure before resuming. Writer's one-file
@@ -100,7 +116,8 @@ the phase. Use [checkpoint-guide.md](checkpoint-guide.md) for the existing state
 ## Optional readers
 
 Use [sonnet-reader-fanout.md](sonnet-reader-fanout.md) only with the existing explicit consent.
-Claude retains `model: sonnet`; Codex readers inherit the active model and claim no cost reduction.
+Claude retains `model: sonnet`; Codex readers inherit the active model and Antigravity readers use
+`Model: "inherit"` (claiming no cost reduction).
 Run at most three readers and no more than the host's available capacity. If nested dispatch
 is unavailable, read inline. Readers are bounded transcription assignments, not pipeline roles:
 do not give them a `DOC_THIS_WORKER=` marker. The assigning analyst/backfill orchestrator alone

@@ -1,7 +1,8 @@
 # Wagner Skills
 
 Repo hosting **eleven plugins**, published at the same granularity to native Claude Code and Codex
-marketplaces named `wagner-skills-marketplace`, and the Tessl registry (FR-TESSL-3). Nine are one skill
+marketplaces named `wagner-skills-marketplace`, native Antigravity plugin carriers (`.antigravity-plugin/plugin.json`
+and root `hooks.json`), and the Tessl registry (FR-TESSL-3). Nine are one skill
 each; `farley-score` ships a scorer and its coach, and `doc-this` bundles fourteen because they
 share nine gates and a `hooks/lib/`.
 
@@ -9,6 +10,7 @@ share nine gates and a `hooks/lib/`.
 |---|---|
 | Claude Code marketplace | `git push` + `claude plugin marketplace update` + `claude plugin update` |
 | Codex marketplace | `git push` + `codex plugin marketplace upgrade` + `codex plugin add` |
+| Antigravity (`agy` 1.5.27) | `agy plugin install ./plugins/<name>` or workspace `.agents/plugins.json` (no custom marketplace registry in 1.5.27) |
 | Tessl registry | `.github/workflows/tessl-publish.yml`, **never the CLI** |
 
 ### FR-LAYOUT-1 · One directory per plugin, serving every channel
@@ -694,9 +696,43 @@ records successful worker identities and checks continuations, normalizes every 
 Removed lines are not new content. OKF regeneration resolves the repository from each edited
 file, including move source and destination, rather than the session working directory.
 
-Author transport normalization in `scripts/lib/codex-tools.mjs`; distribute identical copies with
-`node scripts/sync-host-adapters.mjs`. Installed plugins import only their own payload. The tests
-reject drift, preserve Claude contracts, and exercise Codex dispatch, patches, and regeneration.
+Author transport normalization in `scripts/lib/codex-tools.mjs` and `scripts/lib/agy-tools.mjs`;
+distribute identical copies with `node scripts/sync-host-adapters.mjs`. Installed plugins import
+only their own payload. The tests reject drift, preserve Claude contracts, and exercise Codex and
+Antigravity dispatch, edits/patches, regeneration, and command nudges.
+
+**Antigravity carriers (measured on `agy` 1.5.27):** Every plugin carries
+`.antigravity-plugin/plugin.json` conforming to `https://antigravity.google/schemas/v1/plugin.json`
+so `agy plugin validate ./plugins/<name>` passes with zero errors without converting the Claude
+manifest. The three hook-bearing plugins ship root `hooks.json` files (Antigravity ignores
+`hooks/hooks.json` for native plugins):
+
+- **`okf-maintain`**: `hooks/agy-index-regen.mjs` runs `regenerateFile` from `okf-index-regen.mjs`
+  on `PostToolUse` (`write_file|edit_file`, skipping failed tool calls where `error` is non-empty)
+  and emits a `SessionStart` `injectSteps` notice naming `skills/okf-maintain/SKILL.md` (27,575-byte
+  body > Antigravity's 24,000-byte loader cap) so the session reads the full skill from disk.
+- **`doc-this`**: `hooks/agy-hook-adapter.mjs` runs the five dispatch/phase/checkpoint/coverage/artifact
+  evaluators on `PreToolUse` (`invoke_subagent|send_message`, tracking spawned `conversationId` in
+  `PostToolUse` on `invoke_subagent`) and runs `describe-only-gate` and `promote-warning` on
+  `PreToolUse` (`write_file|edit_file`). Every allow/error/malformed-stdin path returns
+  `{"decision":"allow"}` because `agy` 1.5.27 still blocks a `PreToolUse` hook that exits 0 with
+  `{}`. Advisories are queued per conversation and delivered on `PreInvocation` via `injectSteps`.
+  **Not carried:** `doc-this-lsp-budget.mjs` and `doc-this-lsp-timing.mjs` (Antigravity has no
+  built-in `LSP` tool with `{ operation, filePath }` fields). Antigravity also has no `Skill` tool,
+  so inline skill activation cannot be intercepted by a `Skill` `PreToolUse` hook.
+- **`learning-capture`**: `hooks/agy-hook.mjs` + `scripts/adapters/agy-hook.mjs` (registered in
+  `docs/BOUNDARIES.md`) run `failureNotice` on `SessionStart`, `faultNudge` on `PostToolUse`
+  (`run_command`, parsing `result`'s `Command exited with code N.` header and `rootConversationId`
+  subagent signal; background/missing/conflicting outcomes stay unobserved, never marked as
+  success), and deliver queued nudges on `PreInvocation`. **Not carried:** `capture-on-stop.mjs`
+  (Antigravity writes its own step-based `transcript.jsonl` schema and the measured stop worker
+  requires `claude -p`).
+- **Catalog limitation in `agy` 1.5.27:** `agy plugin validate <marketplace.json>` accepts only
+  HTTPS `.zip` archive feeds with `sha256` (rejecting both Claude's path-string sources and Codex's
+  `local` sources), and `agy plugin install <name>@<marketplace>` rejects unregistered custom
+  marketplaces (`unknown marketplace`). Plugins install individually from a checkout
+  (`agy plugin install ./plugins/<name>`) or at workspace scope via `.agents/plugins.json`.
+
 Run `node scripts/verify-native-hosts.mjs` separately for native CLI installation and loader
 checks. Hook trust is a host prerequisite; do not persist trust bypasses in user configuration.
 
@@ -1539,7 +1575,7 @@ the plugin cache, so a bump is mandatory to ship anything: `update` silently no-
 
 ### Version Files
 
-**One granularity since FR-LAYOUT-1.** A change to one plugin touches four fields, all carrying
+**One granularity since FR-LAYOUT-1.** A change to one plugin touches five fields, all carrying
 the **same** number:
 
 | File | Field |
@@ -1547,6 +1583,7 @@ the **same** number:
 | `plugins/<name>/.claude-plugin/plugin.json` | `.version` |
 | `plugins/<name>/.tessl-plugin/plugin.json` | `.version` |
 | `plugins/<name>/.codex-plugin/plugin.json` | `.version` |
+| `plugins/<name>/.antigravity-plugin/plugin.json` | `.version` |
 | `.claude-plugin/marketplace.json` | that plugin's `.plugins[*].version` |
 
 Current: six solo plugins at **1.2.0**, `postmortem` at **1.3.1**, `okf-maintain` at **1.3.1**, `doc-this` at **1.4.0**,

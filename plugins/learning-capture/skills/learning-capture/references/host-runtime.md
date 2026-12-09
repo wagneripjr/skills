@@ -1,24 +1,24 @@
-# Host runtime: Claude Code and Codex
+# Host runtime: Claude Code, Codex, and Antigravity
 
-The skill behaves the same on either host. What differs is how it is invoked, what the fault nudge can see, and the capture at session stop, which only Claude Code has.
+The skill behaves the same on every host. What differs is how it is invoked, what the fault nudge can see, and the capture at session stop, which only Claude Code has.
 
 Resolve bundled paths from the installed `SKILL.md`, never from the project's working directory. `<skill-dir>` is the directory that holds `SKILL.md`, and `<plugin-root>` is two levels above it. Quote every path. `.learnings/` sits at the project's root, git repository or not, and a linked worktree uses its main checkout's. `<project-dir>` is the directory the session was opened in, and `<corpus>` is the absolute path bootstrap prints.
 
-| Capability | Claude Code | Codex |
-|---|---|---|
-| Invocation | `/learning-capture`, or the Skill tool with `learning-capture:learning-capture` | `$learning-capture:learning-capture` |
-| Bootstrap `.learnings/` | Bash: `node "<skill-dir>/scripts/bootstrap.mjs" "<project-dir>"` | Terminal execution, same command |
-| Append entries | Bash: `node "<skill-dir>/scripts/append.mjs" "<project-dir>"`, entries on stdin | Terminal execution, same command |
-| Append what an earlier capture could not | Bash: `node "<skill-dir>/scripts/append.mjs" --retry "<project-dir>"` | Terminal execution, same command |
-| Extract a skill | Bash: `node "<skill-dir>/scripts/extract-skill.mjs" <name> [--dry-run]` | Terminal execution, same command |
-| Machine-local capture (absent-by-decision) | The append step writes it; bootstrap prints the folder as `machine-local:` | Same folder. If the sandbox refuses the write, the step says the entry is saved nowhere: put it in the reply |
-| Fault nudge | `PostToolUse` on `Bash`, from `hooks/hooks.json` | `PostToolUse` on `Bash`, from `hooks/codex-hooks.json` |
-| Capture at session stop | `Stop`, from `hooks/hooks.json` | None |
-| Failure notice | `SessionStart` | `SessionStart` |
+| Capability | Claude Code | Codex | Antigravity |
+|---|---|---|---|
+| Invocation | `/learning-capture`, or the Skill tool with `learning-capture:learning-capture` | `$learning-capture:learning-capture` | `/learning-capture` |
+| Bootstrap `.learnings/` | Bash: `node "<skill-dir>/scripts/bootstrap.mjs" "<project-dir>"` | Terminal execution, same command | `run_command`, same command |
+| Append entries | Bash: `node "<skill-dir>/scripts/append.mjs" "<project-dir>"`, entries on stdin | Terminal execution, same command | `run_command`, same command |
+| Append what an earlier capture could not | Bash: `node "<skill-dir>/scripts/append.mjs" --retry "<project-dir>"` | Terminal execution, same command | `run_command`, same command |
+| Extract a skill | Bash: `node "<skill-dir>/scripts/extract-skill.mjs" <name> [--dry-run]` | Terminal execution, same command | `run_command`, same command |
+| Machine-local capture (absent-by-decision) | The append step writes it; bootstrap prints the folder as `machine-local:` | Same folder. If the sandbox refuses the write, the step says the entry is saved nowhere: put it in the reply | Same folder. If the sandbox refuses the write, the step says the entry is saved nowhere: put it in the reply |
+| Fault nudge | `PostToolUse` on `Bash`, from `hooks/hooks.json` | `PostToolUse` on `Bash`, from `hooks/codex-hooks.json` | `PostToolUse` on `run_command` + `PreInvocation` delivery, from root `hooks.json` |
+| Capture at session stop | `Stop`, from `hooks/hooks.json` | None | None |
+| Failure notice | `SessionStart` | `SessionStart` | `SessionStart`, from root `hooks.json` |
 
-Both hosts run the same `hooks/error-detector.mjs`, and on both it stays silent unless the project's root has a `.learnings/` directory. Claude Code gives every hook the session's directory in `CLAUDE_PROJECT_DIR`, so a `cd` into another project does not change which corpus is meant. Where that variable is missing, the nudge starts from the working directory.
+Claude Code and Codex run `hooks/error-detector.mjs`; Antigravity runs `hooks/agy-hook.mjs` against the same `faultNudge` and `failureNotice` core rules. On all three hosts the nudge stays silent unless the project's root has a `.learnings/` directory. Claude Code gives every hook the session's directory in `CLAUDE_PROJECT_DIR`, so a `cd` into another project does not change which corpus is meant; Antigravity supplies `cwd` / `workspacePaths` in the hook stdin payload (the hook process itself starts in the plugin directory). Where no session directory is supplied, the nudge stays silent on Antigravity rather than probing the plugin directory.
 
-**The nudge reads output only.** Neither host gives this hook an exit code for a shell command, so it relies on the output patterns and the `0 failed` / `all tests passed` override. In Claude Code, a command that exits non-zero does not reach it at all (seen on 2.1.337). Expect a nudge after a successful command that printed failure vocabulary, and log a plain failure without waiting for one. The nudge is a prompt to consider logging, never a verdict: read the output before filing an entry.
+**What the nudge reads.** Neither Claude Code nor Codex gives this hook an exit code for a shell command, so they rely on the output patterns and the `0 failed` / `all tests passed` override. In Claude Code, a command that exits non-zero does not reach `PostToolUse` at all (seen on 2.1.337). In Antigravity (`agy` 1.5.27), `PostToolUse` on `run_command` passes `result` (carrying `Command exited with code N.` and output) and `rootConversationId` (used to stay silent inside subagents). Because Antigravity `PostToolUse` output cannot inject context directly without replacing the tool result, any nudge is queued per conversation and delivered on the next `PreInvocation` via `injectSteps`. When a command is still running in the background or `result` carries no clear exit code, the outcome is treated as unobserved — never recorded as a success — and stays silent unless a tool error is reported. Expect a nudge after a matching failure, and log a plain failure without waiting for one. The nudge is a prompt to consider logging, never a verdict: read the output before filing an entry.
 
 ## Capture at session stop
 
@@ -37,6 +37,8 @@ Both hosts run the same `hooks/error-detector.mjs`, and on both it stays silent 
 **Where it keeps its state.** `$XDG_STATE_HOME/learning-capture`, or `~/.local/state/learning-capture`: how far each transcript was read, what could not be written, and the machine-local entries of projects that removed their corpus. Versions before 1.1.0 wrote those machine-local entries to a `learnings.md` in the host's per-project memory folder, and that file is still worth reading.
 
 **Codex has no stop-time capture.** Codex documents its transcript format as unstable, so this version does not read it. Log during the session there. Tested with Claude Code 2.1.337; an older version without `--safe-mode` reports each run as failed.
+
+**Antigravity has no stop-time capture (`capture-on-stop.mjs` is not carried).** Measured on `agy` 1.5.27, Antigravity writes its own step-based `transcript.jsonl` schema rather than Claude Code's message schema, and the measured stop-time worker requires `claude -p` with Claude-specific isolation flags (`--safe-mode`, `--tools ''`, `--strict-mcp-config`) and a model measured on Claude transcripts. Log during the session there.
 
 ## Without node
 
