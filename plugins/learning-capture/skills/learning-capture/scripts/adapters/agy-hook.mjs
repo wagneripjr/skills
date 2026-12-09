@@ -1,5 +1,5 @@
-import { existsSync, readFileSync, rmSync } from 'node:fs';
-import { join, resolve, sep } from 'node:path';
+import { existsSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WORKER_MARK } from '../ports/worker.mjs';
 import { agyInjectSteps, agySessionCwd } from './agy-envelope.mjs';
@@ -20,10 +20,14 @@ function agyText(value) {
 
 function agyWithinDir(filePath, rootDir) {
   if (!filePath || !rootDir) return false;
-  const base = resolve(rootDir);
-  const target = resolve(filePath);
-  const prefix = base.endsWith(sep) ? base : `${base}${sep}`;
-  return target.startsWith(prefix);
+  try {
+    const base = realpathSync(rootDir);
+    const target = realpathSync(filePath);
+    const prefix = base.endsWith(sep) ? base : `${base}${sep}`;
+    return target.startsWith(prefix);
+  } catch {
+    return false;
+  }
 }
 
 export function agyInsideSubagent(payload) {

@@ -32,7 +32,11 @@ agyRunHook((event, payload) => {
   if (event === 'PostToolUse') {
     if (payload.toolCall?.name !== 'run_command') return {};
     const { corpora } = projectPorts(place);
-    const nudge = faultNudge({ ...agyCommandResult(payload), insideSubagent: agyInsideSubagent(payload) }, corpora);
+    const nudge = faultNudge(
+      { ...agyCommandResult(payload), insideSubagent: agyInsideSubagent(payload) },
+      corpora,
+      { includeCommand: false },
+    );
     if (nudge) agyQueueNudge(conversationId, nudge);
     return {};
   }
