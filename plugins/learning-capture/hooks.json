@@ -1,0 +1,30 @@
+{
+  "learning-capture": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node ./hooks/agy-hook.mjs SessionStart",
+        "timeout": 10
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node ./hooks/agy-hook.mjs PreInvocation",
+        "timeout": 10
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./hooks/agy-hook.mjs PostToolUse",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

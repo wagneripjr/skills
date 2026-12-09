@@ -35,6 +35,7 @@ been touched yet, so it has no role, and nothing here may import it. The suites 
 | `capture-notice.mjs` | entry point | Tell a new session about failed captures |
 | `capture-on-stop.mjs` | entry point | Start the runner when a capture is due |
 | `capture-runner.mjs` | entry point | Run the captures of one session |
+| `agy-hook.mjs` | entry point | Antigravity entry point for startup notices and command nudges |
 
 ## plugins/learning-capture/skills/learning-capture/scripts
 
@@ -73,6 +74,7 @@ been touched yet, so it has no role, and nothing here may import it. The suites 
 | `adapters/claude-client.mjs` | adapter | The `claude` command |
 | `adapters/detached-node.mjs` | adapter | A background Node process |
 | `adapters/hook-payload.mjs` | adapter | What a host sends a hook, and how a hook answers |
+| `adapters/agy-hook.mjs` | adapter | Antigravity hook payloads, command results and queued nudges |
 | `adapters/command-line.mjs` | adapter | Arguments, standard streams and exit codes |
 | `adapters/plugin-files.mjs` | adapter | The plugin's version and the path of its append command |
 
