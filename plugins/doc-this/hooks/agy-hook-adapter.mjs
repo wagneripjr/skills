@@ -48,7 +48,6 @@ function runWithBudget(fn, ms) {
       settled = true;
       resolve({ timedOut: true, value: null });
     }, ms);
-    timer.unref();
     Promise.resolve()
       .then(fn)
       .then(
