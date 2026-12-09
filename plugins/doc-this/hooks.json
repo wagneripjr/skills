@@ -1,0 +1,35 @@
+{
+  "doc-this": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node ./hooks/agy-hook-adapter.mjs PreInvocation",
+        "timeout": 10
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "invoke_subagent|send_message|write_file|edit_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./hooks/agy-hook-adapter.mjs PreToolUse",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "invoke_subagent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./hooks/agy-hook-adapter.mjs PostToolUse",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -26,7 +26,12 @@ const PLUGIN_ROOT = join(HERE, '..', '..');
 const START_MS = Date.now();
 
 export function hostLogPath(host, name) {
-  return join(host === 'codex' ? process.env.CODEX_HOME || join(homedir(), '.codex') : join(homedir(), '.claude'), 'logs', name);
+  const base = host === 'codex'
+    ? process.env.CODEX_HOME || join(homedir(), '.codex')
+    : host === 'agy'
+      ? process.env.AGY_HOME || join(homedir(), '.gemini', 'antigravity-cli')
+      : join(homedir(), '.claude');
+  return join(base, 'logs', name);
 }
 
 export const VERSION = (() => {
@@ -77,7 +82,8 @@ export function bypassActive(sessionId, host = 'claude') {
 // Portable bypass instruction interpolated into denial messages. Falls back to
 // the $CLAUDE_SESSION_ID placeholder when the payload carried no session id.
 export function bypassHint(sessionId, host = 'claude') {
-  const marker = join(tmpdir(), sessionId ? bypassMarkerName(sessionId, host) : `.${host}-doc-this-bypass-$${host === 'codex' ? 'CODEX_SESSION_ID' : 'CLAUDE_SESSION_ID'}`);
+  const envVar = host === 'codex' ? 'CODEX_SESSION_ID' : host === 'agy' ? 'AGY_CONVERSATION_ID' : 'CLAUDE_SESSION_ID';
+  const marker = join(tmpdir(), sessionId ? bypassMarkerName(sessionId, host) : `.${host}-doc-this-bypass-$${envVar}`);
   return `Bypass (this session only): touch ${marker}`;
 }
 
