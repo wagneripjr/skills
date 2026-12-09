@@ -83,7 +83,8 @@ first line of `Prompt`, following the same template above). Root `hooks.json` ro
 `invoke_subagent`, `send_message`, `write_file`, and `edit_file` through `hooks/agy-hook-adapter.mjs`,
 which shares `hooks/lib/worker-dispatch.mjs` with Codex and runs the same five
 dispatch/phase/checkpoint/coverage/artifact gates plus the describe-only and promote-warning gates
-in-process under an inner per-check time bound. `PostToolUse` on `invoke_subagent` records the
+in-process under one upfront budget for asynchronous waits (synchronous file work is not
+interruptible by the timer; past the 10s `hooks.json` timeout, the host decides). `PostToolUse` on `invoke_subagent` records the
 spawned `conversationId` so `send_message` continuations (`Recipient`) keep the worker's identity
 and gates. Advisories from `PreToolUse` (such as promote warnings and legacy-run backfill hints) are
 queued and delivered through `PreInvocation` `injectSteps`. If subagents are unavailable, stop rather

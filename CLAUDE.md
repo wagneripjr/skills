@@ -724,13 +724,18 @@ root `hooks.json` files (Antigravity ignores `hooks/hooks.json` for native plugi
   runs the five dispatch/phase/checkpoint/coverage/artifact evaluators on `PreToolUse`
   (`invoke_subagent|send_message`, allowing when no session folder is present and tracking spawned
   `conversationId` in `PostToolUse` on `invoke_subagent`) and runs `describe-only-gate` and
-  `promote-warning` on `PreToolUse` (`write_file|edit_file`, projecting `Append: true` against the
-  existing file or letting through when unreadable). Each check runs under an inner time bound (2s
-  per check, 7s total < 10s `hooks.json` timeout); every allow/timeout/error/malformed-stdin path
-  returns `{"decision":"allow"}`. Measured on `agy` 1.5.27 at workspace scope (not measured at user
-  or organization scope): a `PreToolUse` hook process that exits non-zero, exceeds its timeout, or
-  fails to start fails open and lets the tool call run, whereas exiting `0` with `{}` blocks the
-  tool call. Advisories are queued per conversation and delivered on `PreInvocation` via
+  `promote-warning` on `PreToolUse` (`write_file|edit_file`). For `Append: true`, it decides first
+  whether `describe-only-gate` governs the target and reads only a regular file inside the session
+  workspace, never through a symlink, up to 1 MiB (`MAX_APPEND_PROJECTION_BYTES`); a missing file
+  is judged on the appended text, and anything that cannot be read safely is let through so a
+  refusal never quotes text from outside the staged document. One budget starts before stdin is
+  read (2s per asynchronous wait, 7s total < 10s `hooks.json` timeout) and the process exits as
+  soon as its decision is printed: this bounds asynchronous checks and stdin reading (answering
+  `{"decision":"allow"}` on expiry, error, or malformed stdin), whereas synchronous file work in
+  Node cannot be interrupted by a JS timer. Past the 10s `hooks.json` budget the host decides;
+  measured on `agy` 1.5.27 at workspace scope (not measured at user or organization scope), a
+  `PreToolUse` hook process that exits non-zero, exceeds its timeout, or fails to start lets the
+  tool call run, whereas exiting `0` with `{}` blocks the tool call. Advisories are queued per conversation and delivered on `PreInvocation` via
   `injectSteps`. **Not carried:** `doc-this-lsp-budget.mjs` and `doc-this-lsp-timing.mjs`
   (Antigravity has no built-in `LSP` tool with `{ operation, filePath }` fields). Antigravity also
   has no `Skill` tool, so inline skill activation cannot be intercepted by a `Skill` `PreToolUse` hook.
@@ -738,7 +743,7 @@ root `hooks.json` files (Antigravity ignores `hooks/hooks.json` for native plugi
   `scripts/adapters/agy-envelope.mjs` (registered in `docs/BOUNDARIES.md`) run `failureNotice` on
   `SessionStart`, `faultNudge` (with `includeCommand: false` so command text is never persisted
   between hook calls) on `PostToolUse` (`run_command`, parsing `result`'s
-  `Command exited with code N.` header, verifying truncated artifact paths via `realpathSync`, and
+  `Command exited with code N.` header, resolving truncated artifact paths via `realpathSync` and reading the resolved path, and
   using `rootConversationId` for subagent silence; background/missing/conflicting outcomes stay
   unobserved, never marked as success), and deliver queued nudges on `PreInvocation`. **Not
   carried:** `capture-on-stop.mjs` (Antigravity writes its own step-based `transcript.jsonl` schema

@@ -112,12 +112,18 @@ Notes on Antigravity parity (verified on `agy` 1.5.27):
   measured worker requires `claude -p`). Direct inline `Skill`-tool interception also has no hook
   event in Antigravity; `doc-this`'s five dispatch/phase/checkpoint/coverage/artifact gates enforce
   worker dispatch on `invoke_subagent` and `send_message` with `DOC_THIS_WORKER=`.
-- **Fail-open behavior (measured on `agy` 1.5.27 at workspace scope; not measured at user or
-  organization scope)**: a `PreToolUse` hook process that exits non-zero, times out, or fails to
-  start fails open and lets the tool call run; a `PreToolUse` hook that exits `0` with `{}`
-  blocks the tool call. Inside `doc-this`'s carrier, each check runs under an inner time bound
-  (shorter than the 10s `hooks.json` timeout) and emits `{"decision":"allow"}` if a check times
-  out, fails, or cannot read input.
+- **Fail-open behavior and time bounds (measured on `agy` 1.5.27 at workspace scope; not measured
+  at user or organization scope)**: a `PreToolUse` hook process that exits non-zero, times out, or
+  fails to start lets the tool call run; a `PreToolUse` hook that exits `0` with `{}` blocks the
+  tool call. Inside `doc-this`'s carrier, one budget starts before stdin is read (2s per
+  asynchronous wait, 7s total, shorter than the 10s `hooks.json` timeout): it bounds asynchronous
+  checks and stdin reading, answers `{"decision":"allow"}` if an asynchronous wait expires or
+  fails, and exits as soon as the decision is printed. Synchronous file work inside Node cannot be
+  interrupted by that timer; past the 10s `hooks.json` budget, `agy` itself decides (measured at
+  workspace scope as letting the call through). For `write_file` with `Append: true`, the carrier
+  decides first whether the describe-only gate governs the target and reads only a regular file
+  inside the session workspace (never through a symlink, up to 1 MiB); missing files are judged on
+  the appended text, and anything that cannot be read safely is let through.
 
 ### Updates and removal
 
