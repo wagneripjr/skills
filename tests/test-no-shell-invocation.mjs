@@ -132,7 +132,7 @@ const HOOK_PROCESSES = {
   'plugins/learning-capture/skills/learning-capture/scripts/adapters/claude-client.mjs': ["import { spawnSync } from 'node:child_process';", "spawnSync('claude', workerArgv("],
   'plugins/learning-capture/skills/learning-capture/scripts/adapters/detached-node.mjs': ["import { spawn } from 'node:child_process';", 'spawn(process.execPath, [fileURLToPath('],
   'plugins/okf-maintain/hooks/okf-index-regen.mjs': ["import { execFileSync } from 'node:child_process';", "execFileSync('git', ["],
-  'plugins/okf-maintain/skills/okf-maintain/scripts/okf.mjs': ["import { execFileSync } from 'node:child_process';", "execFileSync('git', args, "],
+  'plugins/okf-maintain/skills/okf-maintain/scripts/okf.mjs': ["import { execFileSync } from 'node:child_process';", "execFileSync('git', [", "execFileSync('git', args, "],
 };
 const CALL = /(?<![\w.])(?:spawn|spawnSync|execFile|execFileSync|fork)\((?:[^,()]+, )?(?:\[\w+\(|\[\w+, |\[|\w+\(|\w+, )?/g;
 const callsIn = (text) => (text.includes('child_process') ? [...text.split('\n').filter((line) => line.includes('child_process') && !line.startsWith('//')), ...(text.match(CALL) ?? [])] : []);

@@ -17,7 +17,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import {
-  OKF_VERSION, cmdIndex, declaredOkfVersion, ignoredFile, readIgnores,
+  OKF_VERSION, cmdIndex, declaredOkfVersion, listsDocument, readIgnores,
 } from '../skills/okf-maintain/scripts/okf.mjs';
 
 const MANIFESTS = [join('docs', 'okf.yaml'), 'okf.yaml'];
@@ -83,11 +83,10 @@ export function decide(root, filePath) {
   if (!MANIFESTS.some((m) => existsSync(join(root, m)))) {
     return [false, `no okf.yaml at ${root} - this repository has not adopted OKF`];
   }
-  const rel = relFrom(root, filePath);
-  if (rel.split('/').pop().toLowerCase() === 'index.md') {
-    return [false, 'the edited file is an index; regenerating on its own write would recurse'];
+  const rel = relFrom(root, realOf(filePath));
+  if (!listsDocument(root, rel, readIgnores(root))) {
+    return [false, `${rel} is a path the generator never lists`];
   }
-  if (ignoredFile(readIgnores(root), rel)) return [false, `${rel} is named in .okfignore`];
 
   // Refused before any write, not repaired after one. The generation marker already stops this
   // tool overwriting an index it did not write, but nothing stopped an OLDER installed plugin

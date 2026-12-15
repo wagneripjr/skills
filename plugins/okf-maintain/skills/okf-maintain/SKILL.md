@@ -406,7 +406,9 @@ What it refuses, all of it before any write:
 - **A repository with no `okf.yaml`** (at the root or under `docs/`). Adoption is the opt-in; without
   it the hook would stamp indexes into every repository you happen to edit markdown in.
 - **An index edit**, which would otherwise react to its own output.
-- **A path named in `.okfignore`**, and a file that is not markdown.
+- **A path `index` never lists**: not markdown, a `log.md`, anything under a dot-directory,
+  `node_modules/`, `__pycache__/` or plugin payload, and a path named in `.okfignore` — judged at the
+  file's real location, through the same rule the walk descends by, so the two cannot disagree.
 - **An index carrying no generation marker** — the same `ownsIndex` rule `index` itself applies.
 - **A repository declaring a newer `okf_version`** than the installed generator writes. The marker is
   versionless, so an older plugin would silently regenerate a richer catalog into a poorer one. The

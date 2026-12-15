@@ -417,33 +417,43 @@ function payloadOwner(root, rel, cache) {
   return null;
 }
 
+function prunedDir(root, ignores, dirpath, name) {
+  if (ignoreHit(ignores, relPath(root, join(dirpath, name)), true)) return 'ignored';
+  if (name.startsWith('.') || SKIP_DIRS.has(name)) return 'hidden';
+  if (PAYLOAD_DIRS.has(name) && isPluginRoot(dirpath)) return 'payload';
+  if (isRepoBoundary(join(dirpath, name))) return 'nested';
+  return '';
+}
+
+export function listsDocument(root, rel, ignores) {
+  const parts = rel.split('/');
+  const name = parts.pop();
+  if (!isListable(name)) return false;
+  let dirpath = root;
+  for (const part of parts) {
+    if (prunedDir(root, ignores, dirpath, part)) return false;
+    dirpath = join(dirpath, part);
+  }
+  return !ignoreHit(ignores, rel, false);
+}
+
 function walk(root, ignores) {
   const out = [];
-  const keep = (dirpath, name, isDir) =>
-    !ignoreHit(ignores, relPath(root, join(dirpath, name)), isDir);
-  const crossesPayload = (dirpath, name) => {
-    if (!PAYLOAD_DIRS.has(name) || !isPluginRoot(dirpath)) return false;
-    ignores.payload.push(relPath(root, join(dirpath, name)));
-    return true;
-  };
-  const crossesBoundary = (dirpath, name) => {
-    if (!isRepoBoundary(join(dirpath, name))) return false;
-    ignores.nested.push(relPath(root, join(dirpath, name)));
-    return true;
+  const descends = (dirpath, name) => {
+    const why = prunedDir(root, ignores, dirpath, name);
+    if (why === 'payload' || why === 'nested') ignores[why].push(relPath(root, join(dirpath, name)));
+    return !why;
   };
   const visit = (dirpath) => {
     let entries;
     try { entries = readdirSync(dirpath, { withFileTypes: true }); } catch { return; }
     const dirnames = entries
       .filter((e) => e.isDirectory())
-      .filter((e) => keep(dirpath, e.name, true))
-      .filter((e) => !e.name.startsWith('.') && !SKIP_DIRS.has(e.name))
-      .filter((e) => !crossesPayload(dirpath, e.name))
-      .filter((e) => !crossesBoundary(dirpath, e.name))
+      .filter((e) => descends(dirpath, e.name))
       .map((e) => e.name).sort(byCodepoint);
     const filenames = entries
       .filter((e) => e.isFile())
-      .filter((e) => keep(dirpath, e.name, false))
+      .filter((e) => !ignoreHit(ignores, relPath(root, join(dirpath, e.name)), false))
       .map((e) => e.name).sort(byCodepoint);
     out.push([dirpath, dirnames, filenames]);
     for (const d of dirnames) visit(join(dirpath, d));
@@ -641,9 +651,33 @@ const profiledDialect = (root) => {
   return keys.has('id') && keys.has('status');
 };
 
+const WORKTREE_LINE = 'worktree ';
+
+export function repositoryName(root) {
+  let listing;
+  try {
+    listing = execFileSync('git', ['-C', root, 'worktree', 'list', '--porcelain'], {
+      encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
+    });
+  } catch {
+    return basename(root);
+  }
+  const real = (path) => { try { return realpathSync(path); } catch { return resolve(path); } };
+  const trees = listing.split('\n\n').map((record) => record.split('\n'))
+    .filter((lines) => lines[0].startsWith(WORKTREE_LINE))
+    .map((lines) => ({ path: lines[0].slice(WORKTREE_LINE.length), bare: lines.includes('bare') }));
+  const here = real(root);
+  if (!trees.some(({ path }) => real(path) === here)) return basename(root);
+  const [main] = trees;
+  if (!main.bare) return basename(main.path);
+  const name = basename(main.path).replace(/\.git$/, '');
+  return name && !name.startsWith('.') ? name : basename(dirname(main.path));
+}
+
 export function cmdIndex(root, toStdout, described, ignores) {
   const profiled = profiledDialect(root);
   const subdirSort = profiled ? conceptOrder(declaredConceptFolders(root)) : null;
+  const rootHeading = profiled ? repositoryName(root) : null;
   const [dirs, carries] = indexable(root, ignores);
   if (!dirs.length) {
     process.stderr.write(`okf.mjs: no documents found under ${root} - nothing written\n`);
@@ -722,7 +756,7 @@ export function cmdIndex(root, toStdout, described, ignores) {
     }
 
     const text = profiled
-      ? renderProfiled(basename(dirpath), docRows, subdirs, dirpath === root)
+      ? renderProfiled(dirpath === root ? rootHeading : basename(dirpath), docRows, subdirs, dirpath === root)
       : render(sections, subdirs, dirpath === root);
     const target = join(dirpath, 'index.md');
     const blocked = inexpressible(profiled, degraded, dropped);

@@ -196,8 +196,9 @@ an acceptance test:
    into a linked worktree or a submodule, leaving the edited tree stale with no error either side.
    git answers a realpath, so the containment test resolves symlinks first — on macOS `/var` versus
    `/private/var` is otherwise enough to read a file inside the repository as outside it.
-   Refusals, all before any write: not markdown; no `okf.yaml` (adoption is the opt-in); the edit is
-   itself an `index.md`; the path is in `.okfignore`; the index carries no generation marker; the
+   Refusals, all before any write: no `okf.yaml` (adoption is the opt-in); a path the generator never
+   lists (BUG-009) — not markdown, an `index.md` or `log.md`, under a pruned directory, or named in
+   `.okfignore`; the index carries no generation marker; the
    repository declares a **newer** `okf_version` than this generator writes — the marker is
    versionless, so an older installed plugin would otherwise downgrade a richer catalog silently.
    Never gated on `check`: a repository can carry frontmatter violations and still owe its readers an
@@ -343,6 +344,32 @@ regenerates.
 `test-build-manifest.mjs`; FR-LAYOUT-1 moved every harness out of the plugin payload — because
 anything under a plugin root is a candidate for the publish pack — and the real file is
 `tests/test-doc-this-build-manifest.mjs`. Found by FR-CORPUS-1's first run, which is the point of it.
+
+### BUG-009 · The hook regenerates only for a path the generator lists, and the root index names the repository
+
+Seen at `okf-maintain` 1.4.0 in a linked worktree whose folder carried its branch name: a write
+under a gitignored dot-directory regenerated the indexes, and the profiled root index came out titled
+with the worktree folder. Two defects, one shape — the hook and the generator answered the same
+question twice and differently.
+
+1. **The hook asks the walk's question.** `decide` judged by extension, manifest and `.okfignore`,
+   while the walk also prunes dot-directories, `node_modules/`, `__pycache__/`, plugin payload
+   (FR-OKF-4) and nested repositories, and never lists `log.md`. `okf.mjs` now exports
+   `listsDocument`, built on the same `prunedDir` rule `walk` descends by, so the two cannot drift.
+   The path is judged at its **real** location: the relative path used to come from the unresolved
+   payload path while git answers a realpath, so on macOS (`/var` vs `/private/var`) every
+   `.okfignore` line was silently bypassed — the existing AC-50 passed only because the walk
+   pruned the same directory afterwards.
+2. **The root heading is the repository's name.** The profiled root heading was `basename(root)`,
+   so each worktree rewrote the committed root index. `repositoryName` reads `git worktree list
+   --porcelain`: at a worktree top it is the main checkout's folder; a bare repository's worktrees
+   take the bare directory's name without `.git`, or its parent's when that name is a dot-name;
+   anything else — a subfolder, no git — keeps its basename. Only the profiled dialect spends the
+   spawn; the default dialect has no folder heading.
+
+`tests/test-okf-index-regen.mjs` AC-67, AC-68, plus the worktree cases in `test-codex-okf.mjs` and
+`test-agy-okf.mjs`. Mutation-tested: restoring the 1.4.0 `decide` flips every AC-67 canary and the
+reported write on all three hosts; restoring `basename(root)` flips every AC-68 title canary.
 
 ### FR-TESSL-1 · A skill's score is read, never guessed; a scenario is counted, never assumed
 
@@ -717,7 +744,7 @@ root `hooks.json` files (Antigravity ignores `hooks/hooks.json` for native plugi
 
 - **`okf-maintain`**: `hooks/agy-index-regen.mjs` runs `regenerateFile` from `okf-index-regen.mjs`
   on `PostToolUse` (`write_file|edit_file`, skipping failed tool calls where `error` is non-empty)
-  and emits a `SessionStart` `injectSteps` notice naming `skills/okf-maintain/SKILL.md` (27,575-byte
+  and emits a `SessionStart` `injectSteps` notice naming `skills/okf-maintain/SKILL.md` (27,798-byte
   body > Antigravity's 24,000-byte loader cap) so the session reads the full skill from disk.
 - **`doc-this`**: `hooks/agy-hook-adapter.mjs` shares `hooks/lib/worker-dispatch.mjs` with
   `codex-hook-adapter.mjs` (one copy of worker names, marker rule, registry, and check order). It
@@ -1614,7 +1641,7 @@ the **same** number:
 | `plugins/<name>/.antigravity-plugin/plugin.json` | `.version` |
 | `.claude-plugin/marketplace.json` | that plugin's `.plugins[*].version` |
 
-Current: six solo plugins at **1.3.0**, `postmortem` at **1.4.0**, `okf-maintain` at **1.4.0**, `doc-this` at **1.5.0**,
+Current: six solo plugins at **1.3.0**, `postmortem` at **1.4.0**, `okf-maintain` at **1.4.1**, `doc-this` at **1.5.0**,
 `farley-score` at **1.2.0**, `learning-capture` at **1.2.0**, Claude marketplace metadata **7.6.0**.
 
 Note what earned that 1.1.1: adding `evals/` changes nothing an installed plugin executes, so by the

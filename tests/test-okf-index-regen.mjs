@@ -28,17 +28,28 @@
 //              that can block an edit trades a stale index for a stuck session
 //   AC-54 a regeneration that changes nothing leaves mtime alone — a no-op write churns the
 //              working tree and re-fires every watcher downstream of it
+//   AC-67 a write to a path the generator never lists regenerates nothing: a dot-directory
+//              (gitignored or not), node_modules, __pycache__, log.md, plugin payload, and an
+//              .okfignore'd path reached through a symlink. CANARY per case, with a control that
+//              a listed document in the same repository does regenerate (BUG-009)
+//   AC-68 the root index of a profiled repository carries the main checkout's name from the
+//              main checkout, from every linked worktree, through the CLI and through the hook;
+//              a bare repository's worktrees agree with each other (BUG-009)
 //
 // Exit: 0 pass · 1 fail · 77 skipped. See tests/lib/harness.mjs.
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync, statSync, utimesSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, statSync, symlinkSync, utimesSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { Harness, skip } from './lib/harness.mjs';
+import {
+  IGNORED_DOT_DIR, REQUIREMENT, git as gitAs, linkedWorktree, profiledRepo, rootHeading,
+} from './lib/okf-worktree.mjs';
 
 const DIR = dirname(fileURLToPath(import.meta.url));
 const HOOK = resolve(DIR, '..', 'plugins', 'okf-maintain', 'hooks', 'okf-index-regen.mjs');
+const OKF = resolve(DIR, '..', 'plugins', 'okf-maintain', 'skills', 'okf-maintain', 'scripts', 'okf.mjs');
 
 if (!existsSync(HOOK)) skip(`okf-index-regen.mjs not found at ${HOOK}`);
 if (spawnSync('git', ['--version'], { encoding: 'utf8' }).status !== 0) {
@@ -242,5 +253,95 @@ eq('AC-54 and so is mtime — a no-op write is not free', statSync(target).mtime
 doc(join(R, 'docs/delta.md'), 'Delta', 'A new document.');
 fire(R, join(R, 'docs/delta.md'));
 has('AC-54 control: a real change is written', readFileSync(target, 'utf8'), '[Delta](delta.md)');
+
+// ---------- AC-67 a write the generator would never list regenerates nothing ----------
+const unwritten = (r) => !indexed(r) && !existsSync(join(r, 'index.md'));
+for (const [label, setup] of [
+  ['a dot-directory git ignores', (r) => { write(join(r, '.gitignore'), '.scratch/\n'); return '.scratch/notes.md'; }],
+  ['a dot-directory', () => '.notes/draft.md'],
+  ['node_modules', () => 'node_modules/pkg/README.md'],
+  ['__pycache__', () => 'docs/__pycache__/cache.md'],
+  ['a log.md', () => 'docs/log.md'],
+  ['plugin payload', (r) => { write(join(r, 'tools/.claude-plugin/plugin.json'), '{}\n'); return 'tools/skills/x/SKILL.md'; }],
+]) {
+  const r = repo(`unlisted-${label.replace(/[^a-z_]+/g, '-')}`);
+  const rel = setup(r);
+  write(join(r, rel), '# Never listed\n');
+  const out = fire(r, join(r, rel));
+  eq(`AC-67 ${label}: exits 0`, out.rc, 0);
+  h.check(`AC-67 CANARY ${label}: a write to ${rel} regenerates nothing`, unwritten(r));
+  fire(r, join(r, 'docs/alpha.md'));
+  h.check(`AC-67 control ${label}: a listed document in the same repository regenerates`,
+    indexed(r) && existsSync(join(r, 'index.md')));
+}
+{
+  const r = repo('unlisted-through-a-link');
+  write(join(r, '.okfignore'), 'notes/\n');
+  write(join(r, 'notes/kept-out.md'), '# Ignored\n');
+  const link = join(WORK, 'link-to-repo');
+  symlinkSync(r, link);
+  fire(link, join(link, 'notes/kept-out.md'));
+  h.check('AC-67 CANARY an .okfignore\'d path reached through a symlink is judged where it really is',
+    unwritten(r));
+  fire(link, join(link, 'docs/alpha.md'));
+  h.check('AC-67 control: a listed document through the same link regenerates', indexed(r));
+}
+
+// ---------- AC-68 the root index is titled by the repository, never the worktree folder ----------
+const cli = (root) => spawnSync(process.execPath, [OKF, 'index', root], { encoding: 'utf8' });
+let made = true;
+let MAIN = '';
+const TREES = [];
+try {
+  MAIN = profiledRepo(join(WORK, 'acme'));
+  TREES.push(linkedWorktree(MAIN, join(WORK, 'feature-x-branch'), 'feature-x'));
+  TREES.push(linkedWorktree(MAIN, join(WORK, 'wt', 'fix-123'), 'fix-123'));
+} catch (err) {
+  made = false;
+  h.bad('AC-68 could not build a repository with linked worktrees', err.message);
+}
+if (made) {
+  for (const tree of [MAIN, ...TREES]) cli(tree);
+  const mainRoot = readFileSync(join(MAIN, 'index.md'), 'utf8');
+  eq('AC-68 the main checkout titles its root index with its own name', rootHeading(MAIN), '# acme');
+  for (const tree of TREES) {
+    eq(`AC-68 CANARY ${tree.slice(WORK.length + 1)}: the worktree's root index carries the main checkout's name`,
+      rootHeading(tree), '# acme');
+    eq(`AC-68 ${tree.slice(WORK.length + 1)}: and its root index is byte-identical to the main checkout's`,
+      readFileSync(join(tree, 'index.md'), 'utf8'), mainRoot);
+    h.check(`AC-68 control ${tree.slice(WORK.length + 1)}: a folder index keeps its own basename`,
+      readFileSync(join(tree, 'docs/requirements/index.md'), 'utf8').startsWith('# requirements\n'));
+  }
+
+  const hooked = linkedWorktree(MAIN, join(WORK, 'session-on-branch'), 'session-on-branch');
+  write(join(hooked, IGNORED_DOT_DIR, 'plan.md'), '# A plan\n');
+  fire(hooked, join(hooked, IGNORED_DOT_DIR, 'plan.md'));
+  h.check('AC-68 CANARY the reported write: a gitignored dot-directory in a worktree regenerates nothing',
+    !existsSync(join(hooked, 'index.md')) && !existsSync(join(hooked, 'docs/index.md')));
+  fire(hooked, join(hooked, REQUIREMENT));
+  eq('AC-68 CANARY the hook in a worktree titles the root index with the main checkout\'s name',
+    rootHeading(hooked), '# acme');
+
+  const sub = join(TREES[1], 'docs');
+  cli(sub);
+  eq('AC-68 control: a bundle root below the worktree top keeps its own basename', rootHeading(sub), '# docs');
+
+  for (const [label, barePath, expected] of [
+    ['acme.git', join(WORK, 'acme.git'), '# acme'],
+    ['proj/.bare', join(WORK, 'proj', '.bare'), '# proj'],
+  ]) {
+    try {
+      gitAs(WORK, 'clone', '-q', '--bare', MAIN, barePath);
+      const a = linkedWorktree(barePath, join(dirname(barePath), `${label.replace(/\W/g, '')}-one`), 'one');
+      const b = linkedWorktree(barePath, join(dirname(barePath), `${label.replace(/\W/g, '')}-two`), 'two');
+      cli(a);
+      cli(b);
+      eq(`AC-68 bare ${label}: its worktrees carry the repository's name`, rootHeading(a), expected);
+      eq(`AC-68 bare ${label}: and agree with each other`, rootHeading(b), rootHeading(a));
+    } catch (err) {
+      h.bad(`AC-68 could not build the bare ${label} layout`, err.message);
+    }
+  }
+}
 
 h.done();

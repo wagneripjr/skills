@@ -113,7 +113,7 @@ Notes on Antigravity parity (verified on `agy` 1.5.27):
     `doc-this-detective`, `doc-this-architect`, `doc-this-writer`, `doc-this-reviewer`,
     `doc-this-tracer`, `doc-this-visor`, `doc-this-data-master`, `doc-this-design-system`) follows
     Codex's subagent + `DOC_THIS_WORKER=` marker protocol via `invoke_subagent` / `send_message`.
-- **`okf-maintain` skill body cap**: `skills/okf-maintain/SKILL.md` has a 27,575-byte body, which
+- **`okf-maintain` skill body cap**: `skills/okf-maintain/SKILL.md` has a 27,798-byte body, which
   exceeds Antigravity's 24,000-byte slash-load cap. Its `SessionStart` hook tells the session the
   installed path so it reads the full `SKILL.md` from disk with `read_file`.
 - **Non-carried hooks**: `doc-this-lsp-budget.mjs` and `doc-this-lsp-timing.mjs` (Antigravity has

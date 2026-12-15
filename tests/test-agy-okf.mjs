@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { Harness, runNode, skip } from './lib/harness.mjs';
 import { registeredAgyCommand } from './lib/agy-hooks.mjs';
+import { IGNORED_DOT_DIR, REQUIREMENT, linkedWorktree, profiledRepo, rootHeading } from './lib/okf-worktree.mjs';
 
 if (spawnSync('git', ['--version']).status !== 0) skip('git is required');
 
@@ -77,6 +78,28 @@ fire('PostToolUse', {
 });
 h.check('edit_file with relative Path resolves against payload cwd and regenerates',
   readFileSync(join(target, 'docs/index.md'), 'utf8').includes('(beta.md)'));
+
+h.section('PostToolUse in a linked worktree lists what the generator lists and titles by the main checkout');
+const main = profiledRepo(join(WORK, 'acme'));
+const tree = linkedWorktree(main, join(WORK, 'feature-x-branch'), 'feature-x');
+write(join(tree, IGNORED_DOT_DIR, 'plan.md'), '# A plan\n');
+fire('PostToolUse', {
+  hookEventName: 'PostToolUse',
+  conversationId: 'agy-okf-1',
+  cwd: tree,
+  error: '',
+  toolCall: { id: 'call_wt_1', name: 'write_file', args: { Path: join(tree, IGNORED_DOT_DIR, 'plan.md'), Content: '# A plan\n' } },
+});
+h.check('write_file to a gitignored dot-directory in a worktree regenerates nothing',
+  !existsSync(join(tree, 'index.md')) && !existsSync(join(tree, 'docs/index.md')));
+fire('PostToolUse', {
+  hookEventName: 'PostToolUse',
+  conversationId: 'agy-okf-1',
+  cwd: tree,
+  error: '',
+  toolCall: { id: 'call_wt_2', name: 'edit_file', args: { Path: REQUIREMENT, Target: 'body', Replacement: 'body' } },
+});
+h.equal('edit_file in a linked worktree titles the root index with the main checkout name', rootHeading(tree), '# acme');
 
 h.section('Failed tool calls and malformed inputs do not regenerate and fail open');
 const failedRepo = repo('failed');

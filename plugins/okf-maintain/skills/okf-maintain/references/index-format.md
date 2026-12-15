@@ -64,7 +64,9 @@ Rules, all mechanical. Where a rule differs by dialect it says both halves; the 
    follows the heading, one blank line down. Full list below.
 3. **Headings.** Default: one `# <Type>` per distinct `type` among the directory's own documents,
    sorted alphabetically, with `# Other` for documents carrying no `type`. Profiled: exactly one
-   heading, the **directory's own basename**, and every row lives under it.
+   heading, the **directory's own basename**, and every row lives under it. The bundle root at a
+   checkout's top takes the **repository's name** — its main checkout's folder — so every linked
+   worktree renders the same root index.
 4. Entries are sorted by title, case-insensitively. In the profiled dialect the sort key is the
    whole composite `<id> — <title>`, so a folder of `FR-` documents reads in id order rather than in
    title order.
